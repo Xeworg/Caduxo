@@ -1454,6 +1454,23 @@ const en: BaseTranslation = {
     },
   },
 
+  updater: {
+    dialogTitle: "Update available",
+    availableMessage: "Caduxo {version} is available to install.",
+    notesLabel: "Release notes",
+    noNotes: "No release notes were provided.",
+    updateNow: "Update now",
+    later: "Later",
+    installingLabel:
+      "Downloading, backing up your data, and installing the update…",
+    errorTitle: "Update failed",
+    backupPathLabel: "Retained database backup: {path}",
+    close: "Close",
+    errors: {
+      generic: "The update could not be completed. Your data was not changed.",
+    },
+  },
+
   settings: {
     theme: {
       title: "Theme",

@@ -92,6 +92,7 @@
   import ConfigurationPage from "./components/ConfigurationPage.svelte";
   import ScannerPage from "./components/ScannerPage.svelte";
   import ExpiryNotificationNotice from "./components/ExpiryNotificationNotice.svelte";
+  import UpdatePrompt from "./components/UpdatePrompt.svelte";
 
   import { LL } from "./i18n/i18n-svelte.js";
   import { scannerNavigation, SCANNER_EXIT_SIGNAL } from "./lib/navigation.js";
@@ -458,6 +459,9 @@
 
   <!-- Expiry alerts mirrored in-app when OS toasts are denied/failed/unconfirmed. -->
   <ExpiryNotificationNotice />
+
+  <!-- One-shot startup update offer and explicit consent/install flow (T7). -->
+  <UpdatePrompt />
 
   <!-- Views -->
   {#if activeTab === "dashboard"}

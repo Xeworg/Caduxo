@@ -1461,6 +1461,23 @@ const es: BaseTranslation = {
     },
   },
 
+  updater: {
+    dialogTitle: "Actualización disponible",
+    availableMessage: "La versión {version} de Caduxo está disponible para instalar.",
+    notesLabel: "Notas de la versión",
+    noNotes: "No se proporcionaron notas de la versión.",
+    updateNow: "Actualizar ahora",
+    later: "Más tarde",
+    installingLabel:
+      "Descargando, haciendo copia de seguridad de tus datos e instalando la actualización…",
+    errorTitle: "Error de actualización",
+    backupPathLabel: "Copia de seguridad de la base de datos conservada: {path}",
+    close: "Cerrar",
+    errors: {
+      generic: "No se pudo completar la actualización. Tus datos no cambiaron.",
+    },
+  },
+
   settings: {
     theme: {
       title: "Tema",

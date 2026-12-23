@@ -18,4 +18,5 @@ pub mod stock_out_reasons;
 pub mod stores;
 pub mod unit_audit;
 pub mod unit_definitions;
+pub mod updater;
 pub mod user_messages;

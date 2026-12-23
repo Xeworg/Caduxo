@@ -17,3 +17,4 @@ pub mod scanner;
 pub mod stock_out_reasons;
 pub mod stores;
 pub mod unit_definitions;
+pub mod updater;

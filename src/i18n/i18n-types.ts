@@ -4720,6 +4720,56 @@ type RootTranslation = {
 			'exit:other': string
 		}
 	}
+	updater: {
+		/**
+		 * Update available
+		 */
+		dialogTitle: string
+		/**
+		 * Caduxo {version} is available to install.
+		 * @param {unknown} version
+		 */
+		availableMessage: RequiredParams<'version'>
+		/**
+		 * Release notes
+		 */
+		notesLabel: string
+		/**
+		 * No release notes were provided.
+		 */
+		noNotes: string
+		/**
+		 * Update now
+		 */
+		updateNow: string
+		/**
+		 * Later
+		 */
+		later: string
+		/**
+		 * Downloading, backing up your data, and installing the update…
+		 */
+		installingLabel: string
+		/**
+		 * Update failed
+		 */
+		errorTitle: string
+		/**
+		 * Retained database backup: {path}
+		 * @param {unknown} path
+		 */
+		backupPathLabel: RequiredParams<'path'>
+		/**
+		 * Close
+		 */
+		close: string
+		errors: {
+			/**
+			 * The update could not be completed. Your data was not changed.
+			 */
+			generic: string
+		}
+	}
 	settings: {
 		theme: {
 			/**
@@ -9299,6 +9349,54 @@ export type TranslationFunctions = {
 			 * Other
 			 */
 			'exit:other': () => LocalizedString
+		}
+	}
+	updater: {
+		/**
+		 * Update available
+		 */
+		dialogTitle: () => LocalizedString
+		/**
+		 * Caduxo {version} is available to install.
+		 */
+		availableMessage: (arg: { version: unknown }) => LocalizedString
+		/**
+		 * Release notes
+		 */
+		notesLabel: () => LocalizedString
+		/**
+		 * No release notes were provided.
+		 */
+		noNotes: () => LocalizedString
+		/**
+		 * Update now
+		 */
+		updateNow: () => LocalizedString
+		/**
+		 * Later
+		 */
+		later: () => LocalizedString
+		/**
+		 * Downloading, backing up your data, and installing the update…
+		 */
+		installingLabel: () => LocalizedString
+		/**
+		 * Update failed
+		 */
+		errorTitle: () => LocalizedString
+		/**
+		 * Retained database backup: {path}
+		 */
+		backupPathLabel: (arg: { path: unknown }) => LocalizedString
+		/**
+		 * Close
+		 */
+		close: () => LocalizedString
+		errors: {
+			/**
+			 * The update could not be completed. Your data was not changed.
+			 */
+			generic: () => LocalizedString
 		}
 	}
 	settings: {

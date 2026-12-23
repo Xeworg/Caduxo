@@ -145,6 +145,20 @@ pub enum CommandError {
     #[serde(rename = "business_rule")]
     BusinessRule { message: String },
 
+    /// In-app updater is unavailable (not configured or check failed before
+    /// any network/download/backup/install step).
+    #[serde(rename = "update_unavailable")]
+    UpdateUnavailable { message: String },
+
+    /// In-app updater failure. `backup_path` is populated only when an
+    /// install attempt failed after a validated pre-update snapshot was
+    /// created; the snapshot is retained for manual recovery.
+    #[serde(rename = "update_failed")]
+    UpdateFailed {
+        message: String,
+        backup_path: Option<String>,
+    },
+
     #[serde(rename = "internal")]
     Internal { message: String },
 }

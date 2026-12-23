@@ -382,6 +382,20 @@ pub enum UserMessage {
     /// `InfrastructureError` detail stays in tracing/logs at the call
     /// site and is **never** surfaced to the UI.
     InternalError,
+    /// In-app updater unavailable in this build or configuration.
+    UpdateUnavailable,
+    /// Update check failed (network/feed error); startup hides it.
+    UpdateCheckFailed,
+    /// The supplied update offer id is missing, mismatched, stale, or replayed.
+    UpdateOfferInvalid,
+    /// Another update install attempt is already in flight.
+    UpdateBusy,
+    /// Download or signature verification failed before any backup/install.
+    UpdateDownloadFailed,
+    /// Pre-update safety backup failed; installation was aborted.
+    UpdateBackupFailed,
+    /// Installation failed after a validated pre-update snapshot was kept.
+    UpdateInstallFailed,
     /// Stock-out reason validation: display name is blank.
     StockOutReasonDisplayNameEmpty,
     /// Stock-out reason validation: display name exceeds maximum length.
@@ -880,6 +894,48 @@ pub fn user_message(kind: UserMessage, locale: Locale) -> String {
         }
         (UserMessage::InternalError, L::Es) => {
             "Ocurrió un error interno. Por favor, inténtalo de nuevo.".to_string()
+        }
+        (UserMessage::UpdateUnavailable, L::En) => {
+            "Automatic updates are not available in this build.".to_string()
+        }
+        (UserMessage::UpdateUnavailable, L::Es) => {
+            "Las actualizaciones automáticas no están disponibles en esta compilación.".to_string()
+        }
+        (UserMessage::UpdateCheckFailed, L::En) => {
+            "Could not check for updates.".to_string()
+        }
+        (UserMessage::UpdateCheckFailed, L::Es) => {
+            "No se pudo comprobar si hay actualizaciones.".to_string()
+        }
+        (UserMessage::UpdateOfferInvalid, L::En) => {
+            "This update offer is no longer valid. Check for updates again.".to_string()
+        }
+        (UserMessage::UpdateOfferInvalid, L::Es) => {
+            "Esta oferta de actualización ya no es válida. Vuelve a comprobar si hay actualizaciones.".to_string()
+        }
+        (UserMessage::UpdateBusy, L::En) => {
+            "An update is already in progress.".to_string()
+        }
+        (UserMessage::UpdateBusy, L::Es) => {
+            "Ya hay una actualización en curso.".to_string()
+        }
+        (UserMessage::UpdateDownloadFailed, L::En) => {
+            "Could not download and verify the update. Your data was not changed.".to_string()
+        }
+        (UserMessage::UpdateDownloadFailed, L::Es) => {
+            "No se pudo descargar y verificar la actualización. Tus datos no cambiaron.".to_string()
+        }
+        (UserMessage::UpdateBackupFailed, L::En) => {
+            "Could not create the safety backup. The update was not installed and your data was not changed.".to_string()
+        }
+        (UserMessage::UpdateBackupFailed, L::Es) => {
+            "No se pudo crear la copia de seguridad. La actualización no se instaló y tus datos no cambiaron.".to_string()
+        }
+        (UserMessage::UpdateInstallFailed, L::En) => {
+            "The update could not be installed. A pre-update database backup was kept.".to_string()
+        }
+        (UserMessage::UpdateInstallFailed, L::Es) => {
+            "No se pudo instalar la actualización. Se conservó una copia de seguridad de la base de datos.".to_string()
         }
         // ─── Stock-out reasons ────────────────────────────────────────────────
         (UserMessage::StockOutReasonDisplayNameEmpty, L::En) => {

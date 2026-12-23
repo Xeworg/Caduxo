@@ -25,6 +25,11 @@ tauri-plugin-os = "2"
 # Optional Windows login startup: official Tauri v2 plugin, pinned to the
 # latest 2.x release matching Rust 1.77.2 / the current Tauri 2 line.
 tauri-plugin-autostart = "=2.5.0"
+# In-app GitHub updater: official Tauri v2 plugin pinned to 2.12.0, which
+# matches the repository's declared Rust 1.77.2 MSRV and current Tauri 2
+# line. Backend-only orchestration; no JS updater package or webview
+# capability is added.
+tauri-plugin-updater = "=2.12.0"
 
 # CSV (Slice 10a)
 csv = "1.3"

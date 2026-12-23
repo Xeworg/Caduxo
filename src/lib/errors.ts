@@ -104,3 +104,60 @@ export function humanizeError(e: unknown): string {
 
   return "";
 }
+
+/** Structured update failure detail exposed to the updater UI. */
+export interface UpdateErrorDetails {
+  message: string;
+  backupPath: string | null;
+}
+
+/**
+ * Parses a structured updater `CommandError` (JSON string, Error-wrapped JSON,
+ * or direct object) into the localized message plus an optional retained
+ * pre-update backup path. Falls back to `fallbackMessage` when the thrown
+ * value has no recognizable message (e.g. a network/IPC failure).
+ */
+export function extractUpdateError(
+  e: unknown,
+  fallbackMessage: string,
+): UpdateErrorDetails {
+  const message = humanizeError(e) || fallbackMessage;
+  const object = structuredErrorObject(e);
+  return {
+    message,
+    backupPath: object ? backupPathFromObject(object) : null,
+  };
+}
+
+function structuredErrorObject(e: unknown): Record<string, unknown> | null {
+  if (e instanceof Error) return structuredErrorObject(e.message);
+  if (typeof e === "string") {
+    const trimmed = e.trim();
+    if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return null;
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object") {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  if (e && typeof e === "object") return e as Record<string, unknown>;
+  return null;
+}
+
+function backupPathFromObject(obj: Record<string, unknown>): string | null {
+  const detail = obj.detail;
+  if (detail && typeof detail === "object") {
+    const record = detail as Record<string, unknown>;
+    const detailPath = record.backup_path ?? record.backupPath;
+    if (typeof detailPath === "string" && detailPath.length > 0) {
+      return detailPath;
+    }
+  }
+  const topPath = obj.backup_path ?? obj.backupPath;
+  if (typeof topPath === "string" && topPath.length > 0) return topPath;
+  return null;
+}

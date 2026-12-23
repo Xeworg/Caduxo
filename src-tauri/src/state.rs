@@ -13,6 +13,9 @@ use crate::dto::stores::CloseBehavior;
 pub struct AppState {
     /// The active database connection pool. Replaced atomically on restore.
     pub pool: Arc<Mutex<DbPool>>,
+    /// The application-controlled data root that owns the active database,
+    /// pre-update snapshots, and logs.
+    pub app_data_dir: PathBuf,
     /// The absolute path to the active SQLite database file.
     pub db_path: PathBuf,
     /// Cached close-window behaviour read at startup and refreshed by the
@@ -26,9 +29,15 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(pool: Arc<Mutex<DbPool>>, db_path: PathBuf, close_behavior: CloseBehavior) -> Self {
+    pub fn new(
+        pool: Arc<Mutex<DbPool>>,
+        app_data_dir: PathBuf,
+        db_path: PathBuf,
+        close_behavior: CloseBehavior,
+    ) -> Self {
         Self {
             pool,
+            app_data_dir,
             db_path,
             close_behavior: Arc::new(RwLock::new(close_behavior)),
         }
@@ -44,6 +53,11 @@ impl AppState {
     /// Returns the absolute path to the active SQLite database file.
     pub fn pool_path(&self) -> std::path::PathBuf {
         self.db_path.clone()
+    }
+
+    /// Returns the application-controlled data root for snapshots/logs.
+    pub fn app_data_dir(&self) -> std::path::PathBuf {
+        self.app_data_dir.clone()
     }
 
     /// Acquires a lock on the pool and returns a reference for the duration of the
