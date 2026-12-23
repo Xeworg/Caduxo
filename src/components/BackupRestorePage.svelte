@@ -1,40 +1,13 @@
 <!--
-  BackupRestorePage.svelte — backup export + restore validation flow
-  (PR 8b of caduxo-daisyui-redesign).
+  BackupRestorePage.svelte — backup export + restore validation flow.
 
-  Migration to shared UI primitives:
-    - Button.svelte for every action button (export / validate /
-      restore / choose different / cancel).
-    - Alert.svelte for the export success / export error / validation
-      error / restore error surfaces (replaces `.message.success`
-      and `.message.error` divs).
-    - Alert.svelte for the destructive-operation warning banner
-      (replaces `.warning-banner`).
-    - The validation summary list (`.checks-list`) and the
-      destructive confirm block (`.confirm-box`) preserve their
-      bespoke layout because they are the canonical restore-confirmation
-      surface (the surrounding buttons, alerts, and section chrome
-      all migrate to primitives).
-    - No input / select / radio controls exist on this page; PR 9
-      owns the info-list (`.info-list`) and checks-list (`.checks-list`)
-      data-table migration.
-
-  Migration to shared UI primitives (PR 9b of caduxo-daisyui-redesign):
-    - Table.svelte (zebra) hosts the per-check validation summary
-      (the `.checks-list` vertical line list). The Table is rendered
-      body-only (no `<thead>`) so each check becomes a single-row
-      vertical list line, matching the pre-migration UX. The
-      `.info-list` Q&A `<dl>` and the `.confirm-box` destructive
-      warning surface stay as-is because they are semantic HTML
-      (definition list) and the canonical restore-confirmation
-      surface respectively — the design's "(or DaisyUI `list`
-      patterns where appropriate)" carve-out applies.
-
-  Tailwind classes referenced here (for the JIT scanner):
-    btn btn-primary btn-secondary btn-danger btn-ghost btn-sm
-    alert alert-success alert-error alert-warning alert-soft
-    flex items-center gap-2
-    table table-zebra
+  Visual slice for the unified Caduxo artboard (design/caduxo-next/04):
+  page header rhythm, restore/export/about surface cards in the wide
+  restore + 360px export grid, warning banner, validation summary,
+  check rows with soft semantic marks, destructive confirmation box
+  and info-list styling. Every production backend call, native dialog,
+  check-code localization, validation/restore state, reload-on-success,
+  loading label and localized string is preserved.
 -->
 <script lang="ts">
   import {
@@ -171,6 +144,31 @@
    */
   const REQUIRED_TABLES_COUNT = 8;
 
+  /** Stable backend check codes split into passing / failing marks. */
+  const PASSING_CHECK_CODES = new Set<string>([
+    CHECK_CODES.sqliteHeaderValid,
+    CHECK_CODES.requiredTablesPresent,
+    CHECK_CODES.schemaVersionDetected,
+    CHECK_CODES.integrityCheckOk,
+    CHECK_CODES.schemaVersionCompatible,
+  ]);
+
+  const FAILING_CHECK_CODES = new Set<string>([
+    CHECK_CODES.fileNotFound,
+    CHECK_CODES.sqliteHeaderInvalid,
+    CHECK_CODES.requiredTablesMissing,
+    CHECK_CODES.integrityCheckFailed,
+    CHECK_CODES.schemaCheckFailed,
+    CHECK_CODES.schemaVersionInvalid,
+  ]);
+
+  function checkOk(code: string | null | undefined): boolean | null {
+    if (!code) return null;
+    if (PASSING_CHECK_CODES.has(code)) return true;
+    if (FAILING_CHECK_CODES.has(code)) return false;
+    return null;
+  }
+
   /**
    * Resolves a backend check code to a localized string, falling back to
    * the raw `fallback` text when the code is missing or unknown. Schema
@@ -220,296 +218,462 @@
   }
 </script>
 
-<div class="page">
-  <h1>{$LL.backupRestore.pageTitle()}</h1>
-
-  <!-- ─── Export ─────────────────────────────────────────────────────────── -->
-  <section class="card">
-    <h2>{$LL.backupRestore.exportSection()}</h2>
-    <p>{$LL.backupRestore.exportDesc()}</p>
-
-    <Button
-      variant="primary"
-      size="sm"
-      onclick={handleExport}
-      disabled={exporting}
-      loading={exporting}
-    >
-      {#snippet iconStart()}
-        <Icon name="document-arrow-down" size="sm" />
-      {/snippet}
-      {exporting ? $LL.backupRestore.exporting() : $LL.backupRestore.exportButton()}
-    </Button>
-
-    {#if exportSuccess}
-      <div class="status-stack">
-        <Alert variant="success" role="status">{exportSuccess}</Alert>
-      </div>
-    {/if}
-
-    {#if exportError}
-      <div class="status-stack">
-        <Alert variant="error">{exportError}</Alert>
-      </div>
-    {/if}
-  </section>
-
-  <!-- ─── Restore ───────────────────────────────────────────────────────── -->
-  <section class="card">
-    <h2>{$LL.backupRestore.restoreSection()}</h2>
-    <p>
-      {$LL.backupRestore.restoreDesc()}
-      <strong>{$LL.backupRestore.destructiveOp()}</strong>
-      {$LL.backupRestore.restoreWarning()}
-    </p>
-
-    <div class="banner-stack">
-      <Alert variant="warning" role="alert">
-        {$LL.backupRestore.restoreDangerBanner()}
-      </Alert>
+<div class="page page-shell backup-page">
+  <header class="page-header page-shell-header">
+    <div class="heading-copy">
+      <p class="page-shell-eyebrow">{$LL.shell.navGroups.data()}</p>
+      <h1 class="page-shell-title">{$LL.backupRestore.pageTitle()}</h1>
     </div>
+  </header>
 
-    {#if !validation}
-      <Button
-        variant="secondary"
-        size="sm"
-        onclick={handleValidate}
-        disabled={validating}
-        loading={validating}
-      >
-        {#snippet iconStart()}
-          <Icon name="document-magnifying-glass" size="sm" />
-        {/snippet}
-        {validating ? $LL.backupRestore.selecting() : $LL.backupRestore.selectBackupFile()}
-      </Button>
+  <div class="backup-layout">
+    <!-- ─── Restore ─────────────────────────────────────────────────────── -->
+    <section
+      class="surface-card backup-card backup-restore"
+      aria-labelledby="backup-restore-title"
+    >
+      <h2 id="backup-restore-title" class="backup-card-title">
+        {$LL.backupRestore.restoreSection()}
+      </h2>
+      <p class="backup-lead">
+        <strong>{$LL.backupRestore.destructiveOp()}</strong>
+        {$LL.backupRestore.restoreWarning()}
+      </p>
 
-      {#if validationError}
-        <div class="status-stack">
-          <Alert variant="error">{validationError}</Alert>
-        </div>
-      {/if}
-    {:else if validation.canRestore}
-      <!-- Validation passed — show summary -->
-      <div class="validation-summary">
-        <h3>{$LL.backupRestore.backupValidated()}</h3>
-        <!--
-          Per-check validation summary rendered as a body-only Table
-          primitive (no <thead>): each row is a single cell that
-          renders the localized check line. Matches the pre-migration
-          vertical-line UX while still composing the DaisyUI `table`
-          + `table-zebra` chrome from the shared primitive.
-        -->
-        <Table zebra aria-label={$LL.backupRestore.backupValidated()}>
-          {#snippet body()}
-            <!--
-              Snippet bodies in Svelte 5 do not inherit the parent
-              `{#if validation.canRestore}` narrowing for TS flow
-              analysis, so we re-bind through a local `{@const}` and
-              guard with an explicit `{#if}` so `validation` is
-              narrowed to non-null inside the iteration.
-            -->
-            {#if validation}
-              {#each validation.checks as check, i}
-                <tr>
-                  <td>{localizeCheck(validation.checkCodes[i], check)}</td>
-                </tr>
-              {/each}
-            {/if}
-          {/snippet}
-        </Table>
-
-        {#if !showRestoreConfirm}
-          <Button variant="danger" size="sm" onclick={openRestoreConfirm}>
-            {#snippet iconStart()}
-              <Icon name="arrow-uturn-left" size="sm" />
-            {/snippet}
-            {$LL.backupRestore.restoreButton()}
-          </Button>
-        {:else}
-          <!-- Explicit destructive confirmation -->
-          <div class="confirm-box">
-            <p><strong>{$LL.common.confirm()}</strong> {$LL.backupRestore.restoreConfirmPrompt()}</p>
-            <div class="confirm-actions">
-              <Button
-                variant="danger"
-                size="sm"
-                onclick={handleRestore}
-                disabled={restoring}
-                loading={restoring}
-              >
-                {#snippet iconStart()}
-                  <Icon name="exclamation-triangle" size="sm" />
-                {/snippet}
-                {restoring ? $LL.backupRestore.restoring() : $LL.backupRestore.restoreData()}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onclick={() => { showRestoreConfirm = false; }}
-              >
-                {$LL.common.cancel()}
-              </Button>
-            </div>
-            {#if restoreError}
-              <div class="status-stack">
-                <Alert variant="error">{restoreError}</Alert>
-              </div>
-            {/if}
-          </div>
-        {/if}
+      <div class="backup-banner">
+        <Alert variant="warning" role="alert">
+          {$LL.backupRestore.restoreDangerBanner()}
+        </Alert>
       </div>
-    {:else}
-      <!-- Validation failed -->
-      <div class="validation-summary">
-        <h3>{$LL.backupRestore.cannotRestore()}</h3>
-        <!--
-          Per-check validation summary (failure branch) — same
-          body-only Table primitive pattern as the success branch
-          above. Each row is a single cell that renders the localized
-          check line.
-        -->
-        <Table zebra aria-label={$LL.backupRestore.cannotRestore()}>
-          {#snippet body()}
-            <!--
-              Same narrowing-guarded pattern as the canRestore branch
-              above — snippet bodies do not inherit the parent
-              `{:else}` narrowing for TS flow analysis.
-            -->
-            {#if validation}
-              {#each validation.checks as check, i}
-                <tr>
-                  <td>{localizeCheck(validation.checkCodes[i], check)}</td>
-                </tr>
-              {/each}
-            {/if}
-          {/snippet}
-        </Table>
 
-        <p>
+      {#if !validation}
+        <div class="backup-actions">
           <Button
-            variant="secondary"
-            size="sm"
-            onclick={() => { validation = null; selectedBackupPath = ""; }}
+            variant="outline"
+            size="md"
+            onclick={handleValidate}
+            disabled={validating}
+            loading={validating}
           >
             {#snippet iconStart()}
               <Icon name="document-magnifying-glass" size="sm" />
             {/snippet}
-            {$LL.backupRestore.chooseDifferentFile()}
+            {validating ? $LL.backupRestore.selecting() : $LL.backupRestore.selectBackupFile()}
           </Button>
-        </p>
+        </div>
+
+        {#if validationError}
+          <div class="backup-alert">
+            <Alert variant="error">{validationError}</Alert>
+          </div>
+        {/if}
+      {:else}
+        <div class="backup-validation" aria-live="polite">
+          <h3 class="validation-title">
+            {validation.canRestore
+              ? $LL.backupRestore.backupValidated()
+              : $LL.backupRestore.cannotRestore()}
+          </h3>
+
+          <div class="checks-wrap">
+            <!--
+              Per-check validation summary rendered as a body-only Table
+              primitive (no <thead>): each row renders one localized check
+              line with a decorative semantic mark. Snippet bodies do not
+              inherit the parent `{#if validation}` narrowing for TS flow
+              analysis, so re-bind through a local guard below.
+            -->
+            <Table
+              aria-label={validation.canRestore
+                ? $LL.backupRestore.backupValidated()
+                : $LL.backupRestore.cannotRestore()}
+            >
+              {#snippet body()}
+                {#if validation}
+                  {#each validation.checks as check, i}
+                    {@const code = validation.checkCodes[i]}
+                    {@const ok = checkOk(code)}
+                    <tr>
+                      <td class="check-cell">
+                        <div
+                          class="check-item"
+                          data-ok={ok === null ? undefined : String(ok)}
+                        >
+                          <span class="check-mark" aria-hidden="true">
+                            {ok === false ? "✕" : ok === true ? "✓" : "•"}
+                          </span>
+                          <span class="check-text">{localizeCheck(code, check)}</span>
+                        </div>
+                      </td>
+                    </tr>
+                  {/each}
+                {/if}
+              {/snippet}
+            </Table>
+          </div>
+
+          {#if validation.canRestore}
+            {#if !showRestoreConfirm}
+              <div class="backup-actions soft-danger">
+                <Button variant="danger" size="md" onclick={openRestoreConfirm}>
+                  {#snippet iconStart()}
+                    <Icon name="arrow-uturn-left" size="sm" />
+                  {/snippet}
+                  {$LL.backupRestore.restoreButton()}
+                </Button>
+              </div>
+            {:else}
+              <!-- Explicit destructive confirmation -->
+              <div
+                class="confirm-box"
+                role="group"
+                aria-labelledby="backup-confirm-prompt"
+              >
+                <p id="backup-confirm-prompt">
+                  <strong>{$LL.common.confirm()}</strong>
+                  {$LL.backupRestore.restoreConfirmPrompt()}
+                </p>
+                <div class="confirm-actions soft-danger">
+                  <Button
+                    variant="danger"
+                    size="md"
+                    onclick={handleRestore}
+                    disabled={restoring}
+                    loading={restoring}
+                  >
+                    {#snippet iconStart()}
+                      <Icon name="exclamation-triangle" size="sm" />
+                    {/snippet}
+                    {restoring ? $LL.backupRestore.restoring() : $LL.backupRestore.restoreData()}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="md"
+                    onclick={() => { showRestoreConfirm = false; }}
+                  >
+                    {$LL.common.cancel()}
+                  </Button>
+                </div>
+                {#if restoreError}
+                  <div class="backup-alert">
+                    <Alert variant="error">{restoreError}</Alert>
+                  </div>
+                {/if}
+              </div>
+            {/if}
+          {:else}
+            <!-- Validation failed -->
+            <div class="backup-actions">
+              <Button
+                variant="outline"
+                size="md"
+                onclick={() => { validation = null; selectedBackupPath = ""; }}
+              >
+                {#snippet iconStart()}
+                  <Icon name="document-magnifying-glass" size="sm" />
+                {/snippet}
+                {$LL.backupRestore.chooseDifferentFile()}
+              </Button>
+            </div>
+          {/if}
+        </div>
+      {/if}
+    </section>
+
+    <!-- ─── Export ─────────────────────────────────────────────────────── -->
+    <section
+      class="surface-card backup-card backup-export"
+      aria-labelledby="backup-export-title"
+    >
+      <h2 id="backup-export-title" class="backup-card-title">
+        {$LL.backupRestore.exportSection()}
+      </h2>
+      <p class="backup-lead">{$LL.backupRestore.exportDesc()}</p>
+
+      <div class="backup-actions">
+        <Button
+          variant="primary"
+          size="md"
+          onclick={handleExport}
+          disabled={exporting}
+          loading={exporting}
+        >
+          {#snippet iconStart()}
+            <Icon name="document-arrow-down" size="sm" />
+          {/snippet}
+          {exporting ? $LL.backupRestore.exporting() : $LL.backupRestore.exportButton()}
+        </Button>
       </div>
-    {/if}
-  </section>
 
-  <!-- ─── Help ───────────────────────────────────────────────────────────── -->
-  <section class="card">
-    <h2>{$LL.backupRestore.aboutSection()}</h2>
-    <dl class="info-list">
-      <dt>{$LL.backupRestore.includesQ()}</dt>
-      <dd>{$LL.backupRestore.includesA()}</dd>
+      {#if exportSuccess}
+        <div class="backup-alert">
+          <Alert variant="success" role="status">{exportSuccess}</Alert>
+        </div>
+      {/if}
 
-      <dt>{$LL.backupRestore.howOftenQ()}</dt>
-      <dd>{$LL.backupRestore.howOftenA()}</dd>
+      {#if exportError}
+        <div class="backup-alert">
+          <Alert variant="error">{exportError}</Alert>
+        </div>
+      {/if}
+    </section>
 
-      <dt>{$LL.backupRestore.whereQ()}</dt>
-      <dd>{$LL.backupRestore.whereA()}</dd>
+    <!-- ─── Help ───────────────────────────────────────────────────────── -->
+    <section
+      class="surface-card backup-card backup-about"
+      aria-labelledby="backup-about-title"
+    >
+      <h2 id="backup-about-title" class="backup-card-title">
+        {$LL.backupRestore.aboutSection()}
+      </h2>
+      <dl class="info-list">
+        <dt>{$LL.backupRestore.includesQ()}</dt>
+        <dd>{$LL.backupRestore.includesA()}</dd>
 
-      <dt>{$LL.backupRestore.locationQ()}</dt>
-      <dd>{$LL.backupRestore.locationA()}</dd>
-    </dl>
-  </section>
+        <dt>{$LL.backupRestore.howOftenQ()}</dt>
+        <dd>{$LL.backupRestore.howOftenA()}</dd>
+
+        <dt>{$LL.backupRestore.whereQ()}</dt>
+        <dd>{$LL.backupRestore.whereA()}</dd>
+
+        <dt>{$LL.backupRestore.locationQ()}</dt>
+        <dd>{$LL.backupRestore.locationA()}</dd>
+      </dl>
+    </section>
+  </div>
 </div>
 
 <style>
-  .page {
-    max-width: 720px;
-    margin: 0 auto;
-    padding: 1.5rem;
+  .backup-page {
+    animation: page-in var(--duration-base) var(--ease-out-soft);
   }
 
-  h1 {
-    font-size: 1.5rem;
-    margin-bottom: 1.5rem;
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .backup-page {
+      animation: none;
+    }
+  }
+
+  .heading-copy {
+    min-width: 0;
+  }
+
+  .backup-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-areas:
+      "restore export"
+      "about .";
+    gap: 16px;
+    align-items: start;
+  }
+
+  .backup-card {
+    min-width: 0;
+    padding: 16px;
+  }
+
+  .backup-export {
+    grid-area: export;
+  }
+
+  .backup-restore {
+    grid-area: restore;
+  }
+
+  .backup-about {
+    grid-area: about;
+  }
+
+  .backup-card-title {
+    margin: 0;
+    font-size: 0.9375rem;
+    line-height: 1.35;
+    font-weight: 700;
     color: var(--color-base-content);
   }
 
-  h2 {
-    font-size: 1.15rem;
-    margin-bottom: 0.75rem;
+  .backup-lead {
+    margin: 4px 0 0;
+    font-size: 0.8125rem;
+    color: var(--app-muted);
+    line-height: 1.5;
+  }
+
+  .backup-lead strong {
     color: var(--color-base-content);
+    font-weight: 600;
   }
 
-  h3 {
-    font-size: 1rem;
-    margin-bottom: 0.5rem;
-    color: var(--color-base-content);
+  .backup-banner {
+    margin-top: 12px;
   }
 
-  .card {
-    background: var(--color-base-100);
-    border: 1px solid color-mix(in oklch, var(--color-base-300) 70%, transparent);
-    border-radius: 8px;
-    padding: 1.25rem;
-    margin-bottom: 1rem;
-  }
-
-  .card p {
-    color: var(--color-secondary);
-    line-height: 1.6;
-    margin-bottom: 0.75rem;
-  }
-
-  .banner-stack,
-  .status-stack {
-    margin-top: 0.75rem;
-    margin-bottom: 0.5rem;
+  .backup-actions {
     display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
   }
 
-  .validation-summary {
-    background: color-mix(in oklch, var(--color-base-200) 70%, transparent);
-    border: 1px solid color-mix(in oklch, var(--color-base-300) 70%, transparent);
-    border-radius: 6px;
-    padding: 1rem;
+  .backup-alert {
+    margin-top: 12px;
+  }
+
+  .backup-validation {
+    margin-top: 12px;
+    padding: 14px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background: var(--color-base-200);
+  }
+
+  .validation-title {
+    margin: 0;
+    font-size: 0.9375rem;
+    line-height: 1.35;
+    font-weight: 700;
+    color: var(--color-base-content);
+  }
+
+  .checks-wrap {
+    margin-top: 10px;
+  }
+
+  .checks-wrap :global(.cx-table) {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0 4px;
+    font-size: 0.75rem;
+  }
+
+  .check-cell {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .check-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 6px 8px;
+    border: 1px solid var(--app-line);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    font-size: 0.75rem;
+    line-height: 1.4;
+  }
+
+  .check-mark {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--app-line);
+    border-radius: 9999px;
+    font-size: 0.625rem;
+    font-weight: 700;
+    color: var(--color-base-content);
+  }
+
+  .check-item[data-ok="true"] .check-mark {
+    background: color-mix(in srgb, var(--color-success) 18%, var(--color-base-100));
+    border-color: var(--color-success);
+  }
+
+  .check-item[data-ok="false"] .check-mark {
+    background: color-mix(in srgb, var(--color-error) 18%, var(--color-base-100));
+    border-color: var(--color-error);
+  }
+
+  .check-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .confirm-box {
-    background: color-mix(in oklch, var(--color-error) 6%, transparent);
-    border: 1px solid color-mix(in oklch, var(--color-error) 35%, transparent);
-    border-radius: 6px;
-    padding: 1rem;
-    margin-top: 0.5rem;
+    margin-top: 12px;
+    padding: 12px;
+    border: 1px solid var(--color-error);
+    border-radius: var(--radius-field);
+    background: color-mix(in srgb, var(--color-error) 18%, var(--color-base-100));
   }
 
   .confirm-box p {
-    margin-bottom: 0.75rem;
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.5;
   }
 
   .confirm-actions {
     display: flex;
-    gap: 0.5rem;
-    align-items: center;
     flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .soft-danger :global(.btn-error:not(:disabled)) {
+    background: color-mix(in srgb, var(--color-error) 18%, var(--color-base-100));
+    border-color: var(--color-error);
+    color: var(--color-base-content);
+  }
+
+  .soft-danger :global(.btn-error:not(:disabled):hover) {
+    background: color-mix(in srgb, var(--color-error) 24%, var(--color-base-100));
   }
 
   .info-list {
     display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.5rem 1rem;
-    font-size: 0.875rem;
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+    gap: 8px 14px;
+    margin: 12px 0 0;
+    font-size: 0.75rem;
   }
 
-  dt {
+  .info-list dt {
     font-weight: 600;
     color: var(--color-base-content);
-    white-space: nowrap;
   }
 
-  dd {
-    color: var(--color-secondary);
+  .info-list dd {
     margin: 0;
+    color: var(--app-muted);
     line-height: 1.5;
+  }
+
+  @media (max-width: 1180px) {
+    .backup-layout {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        "restore"
+        "export"
+        "about";
+    }
+  }
+
+  @media (max-width: 760px) {
+    .info-list {
+      grid-template-columns: 1fr;
+      gap: 2px 0;
+    }
+
+    .info-list dd {
+      margin-bottom: 8px;
+    }
   }
 </style>
