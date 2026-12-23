@@ -1121,7 +1121,7 @@
             {/if}
         </Card>
 
-        <!-- ─── Windows startup section (T4 / S1; Windows-only) ─────────── -->
+        <!-- ─── OS startup section (T4 / S1; Windows and Linux user sessions) ── -->
         <WindowsStartupSetting />
 
         <!-- ─── Unit catalog section (ODD task 2.6b) ─────────────────────── -->

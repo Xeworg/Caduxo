@@ -36,11 +36,11 @@ pub fn run() {
         // compile-time key/feed configuration before touching the plugin API.
         .plugin(tauri_plugin_updater::Builder::new().build());
 
-    // Optional Windows login startup uses the official Tauri v2 autostart
-    // plugin. It is initialized only on Windows and never enables registration
-    // on its own; ConfigurationPage reads the OS status and toggles it on user
-    // request.
-    #[cfg(target_os = "windows")]
+    // Optional user-session login startup uses the official Tauri v2 autostart
+    // plugin. It is initialized on Windows and Linux and never enables
+    // registration on its own; ConfigurationPage reads the OS status and
+    // toggles it on user request.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     let builder = builder.plugin(
         tauri_plugin_autostart::Builder::new()
             .app_name("Caduxo")
@@ -66,7 +66,7 @@ pub fn run() {
             commands::stores::get_settings,
             commands::stores::update_settings,
             commands::stores::has_store,
-            // Optional Windows login startup (T4 / S1)
+            // Optional OS login startup (T4 / S1)
             commands::autostart::get_windows_startup_status,
             commands::autostart::set_windows_startup_enabled,
             // In-app GitHub updater (T7 / S6 + S7)

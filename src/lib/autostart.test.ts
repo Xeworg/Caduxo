@@ -1,5 +1,6 @@
 /**
- * Focused behavioural checks for the optional Windows login startup setting.
+ * Focused behavioural checks for the optional operating-system login startup
+ * setting (Windows and Linux user sessions).
  *
  * Run with the Node runtime bundled in the development environment:
  *   node src/lib/autostart.test.ts
@@ -174,32 +175,32 @@ test("unsupported platform hides the toggle and never updates the OS", async () 
     const { controller } = controllerWith(adapter);
 
     await controller.load();
-    assertEqual(controller.snapshot.visible, false, "Linux/web toggle must be hidden");
-    assertEqual(controller.snapshot.checked, false, "Linux/web toggle must be off");
-    assertEqual(controller.snapshot.disabled, true, "Linux/web toggle must be unavailable");
-    assertEqual(controller.snapshot.error, null, "Linux/web must not show an error");
+    assertEqual(controller.snapshot.visible, false, "unsupported toggle must be hidden");
+    assertEqual(controller.snapshot.checked, false, "unsupported toggle must be off");
+    assertEqual(controller.snapshot.disabled, true, "unsupported toggle must be unavailable");
+    assertEqual(controller.snapshot.error, null, "unsupported platform must not show an error");
 
     await controller.setEnabled(true);
     assertEqual(adapter.setCalls.length, 0, "unsupported platform must never update registration");
 });
 
-test("Windows status off by default renders a visible unchecked toggle", async () => {
+test("supported platform status off by default renders a visible unchecked toggle", async () => {
     const adapter = new FakeStartupAdapter({ supported: true, enabled: false });
     const { controller } = controllerWith(adapter);
 
     await controller.load();
-    assertEqual(controller.snapshot.visible, true, "Windows toggle must be visible");
+    assertEqual(controller.snapshot.visible, true, "startup toggle must be visible");
     assertEqual(controller.snapshot.checked, false, "unregistered OS state must be off");
     assertEqual(controller.snapshot.disabled, false, "resolved toggle must be available");
     assertEqual(controller.snapshot.error, null, "successful load has no error");
 });
 
-test("Windows status already registered renders checked from OS state", async () => {
+test("supported platform status already registered renders checked from OS state", async () => {
     const adapter = new FakeStartupAdapter({ supported: true, enabled: true });
     const { controller } = controllerWith(adapter);
 
     await controller.load();
-    assertEqual(controller.snapshot.visible, true, "Windows toggle must be visible");
+    assertEqual(controller.snapshot.visible, true, "startup toggle must be visible");
     assertEqual(controller.snapshot.checked, true, "registered OS state must be on");
     assertEqual(controller.snapshot.disabled, false, "resolved toggle must be available");
 });
@@ -216,7 +217,7 @@ test("toggle stays unavailable while initial OS status is unresolved", async () 
 
     pending.resolve({ supported: true, enabled: false });
     await loading;
-    assertEqual(controller.snapshot.visible, true, "resolved Windows toggle becomes visible");
+    assertEqual(controller.snapshot.visible, true, "resolved startup toggle becomes visible");
     assertEqual(controller.snapshot.disabled, false, "resolved toggle becomes available");
 });
 

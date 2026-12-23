@@ -1,9 +1,11 @@
-//! Windows login startup commands (T4 / S1).
+//! Operating-system login startup commands (T4 / S1).
 //!
 //! Thin IPC boundary over the official Tauri v2 autostart plugin. The plugin is
-//! only asked to read or change registration on Windows; every other platform
-//! reports `supported: false` and never touches the OS adapter. The status is
-//! read back from the plugin after every mutation so the OS registration is the
+//! only asked to read or change registration on Windows and Linux user
+//! sessions; every other platform reports `supported: false` and never touches
+//! the OS adapter. On Windows the plugin writes the per-user `Run` entry; on
+//! Linux it writes `~/.config/autostart/Caduxo.desktop`. The status is read
+//! back from the plugin after every mutation so the OS registration is the
 //! single source of truth.
 
 use serde::Serialize;
@@ -13,11 +15,14 @@ use crate::error::CommandError;
 use crate::pdf::locale::Locale;
 use crate::services::user_messages::{user_message, UserMessage};
 
-/// Only Windows exposes the login-startup setting. On other desktop targets the
-/// plugin remains inert and both commands fail closed with `supported: false`.
-const WINDOWS_SUPPORTED: bool = cfg!(target_os = "windows");
+/// Only Windows and Linux user sessions expose the login-startup setting. On
+/// other targets the plugin remains inert and both commands fail closed with
+/// `supported: false`.
+const STARTUP_SUPPORTED: bool = cfg!(any(target_os = "windows", target_os = "linux"));
 
-/// Wire shape for the optional Windows login-startup toggle.
+/// Wire shape for the optional OS login-startup toggle. The historical
+/// `WindowsStartupStatus` name and command names are kept for wire
+/// compatibility.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct WindowsStartupStatus {
     pub supported: bool,
@@ -117,22 +122,23 @@ fn resolve_locale(locale: Option<String>) -> Locale {
 }
 
 fn startup_error(error: String, locale: Locale) -> CommandError {
-    tracing::warn!(error = %error, "Windows startup autostart operation failed");
+    tracing::warn!(error = %error, "OS startup autostart operation failed");
     CommandError::Internal {
         message: user_message(UserMessage::InternalError, locale),
     }
 }
 
 /// Returns the actual OS login-startup status reported by the autostart plugin.
-/// Unsupported platforms always report `{ supported: false, enabled: false }`
-/// without touching the OS adapter.
+/// Supported on Windows and Linux user sessions; unsupported platforms always
+/// report `{ supported: false, enabled: false }` without touching the OS
+/// adapter.
 #[tauri::command]
 pub fn get_windows_startup_status(
     app: tauri::AppHandle,
     locale: Option<String>,
 ) -> Result<WindowsStartupStatus, CommandError> {
     let loc = resolve_locale(locale);
-    if !WINDOWS_SUPPORTED {
+    if !STARTUP_SUPPORTED {
         return Ok(WindowsStartupStatus::unsupported());
     }
     let manager = app.autolaunch();
@@ -140,11 +146,12 @@ pub fn get_windows_startup_status(
     ops.status().map_err(|error| startup_error(error, loc))
 }
 
-/// Optional enable/disable for Windows login startup. The plugin registers the
+/// Optional enable/disable for OS login startup. The plugin registers the
 /// current installed executable in the per-user startup entry (interactive
-/// sign-in, not a Windows service). The returned state is read back from the
-/// plugin, and an unchanged status is treated as a failure instead of claiming
-/// the requested value took effect.
+/// user sign-in, not a Windows service or systemd unit; Windows registry `Run`
+/// or Linux `~/.config/autostart/Caduxo.desktop`). The returned state is read
+/// back from the plugin, and an unchanged status is treated as a failure
+/// instead of claiming the requested value took effect.
 #[tauri::command]
 pub fn set_windows_startup_enabled(
     app: tauri::AppHandle,
@@ -152,7 +159,7 @@ pub fn set_windows_startup_enabled(
     locale: Option<String>,
 ) -> Result<WindowsStartupStatus, CommandError> {
     let loc = resolve_locale(locale);
-    if !WINDOWS_SUPPORTED {
+    if !STARTUP_SUPPORTED {
         return Ok(WindowsStartupStatus::unsupported());
     }
     let manager = app.autolaunch();
@@ -421,10 +428,27 @@ mod tests {
         }
     }
 
-    #[cfg(not(target_os = "windows"))]
     #[test]
-    fn windows_startup_is_not_supported_on_non_windows_targets() {
-        assert!(!WINDOWS_SUPPORTED);
+    fn startup_is_supported_on_windows_and_linux_only() {
+        assert_eq!(
+            STARTUP_SUPPORTED,
+            cfg!(any(target_os = "windows", target_os = "linux"))
+        );
+        #[cfg(target_os = "linux")]
+        assert!(
+            STARTUP_SUPPORTED,
+            "Linux user-session startup must be supported"
+        );
+        #[cfg(target_os = "windows")]
+        assert!(
+            STARTUP_SUPPORTED,
+            "Windows login startup must be supported"
+        );
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        assert!(
+            !STARTUP_SUPPORTED,
+            "other targets must remain unsupported"
+        );
     }
 
     // Preserve the existing settings DTO shape compile-time guard: the

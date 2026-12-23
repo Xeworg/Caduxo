@@ -1,11 +1,12 @@
 <!--
-  WindowsStartupSetting.svelte — optional "Start with Windows" toggle (T4 / S1).
-
-  Windows-only: the native command reports `supported: false` on Linux/web and
-  the card stays hidden. The toggle always mirrors the OS plugin's actual
-  status, never an optimistic local preference. Failures reuse the existing
-  Configuration error alert path and leave the toggle unavailable until the
-  status is resolved.
+  WindowsStartupSetting.svelte — optional "Start with the operating system"
+  toggle (T4 / S1; Windows and Linux user sessions). The component filename and
+  exports stay for compatibility. The native command reports `supported: true`
+  on Windows and Linux, and `supported: false` on macOS/web where the card
+  stays hidden. The toggle always mirrors the OS plugin's actual status, never
+  an optimistic local preference. Failures reuse the existing Configuration
+  error alert path and leave the toggle unavailable until the status is
+  resolved.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -88,7 +89,7 @@
 {/if}
 
 <style>
-  /* Mirrors the Configuration section chrome so the Windows-only card matches
+  /* Mirrors the Configuration section chrome so the OS startup card matches
      the existing settings cards without duplicating their markup. */
   :global(.card-body) .section-title {
     font-size: 0.95rem;

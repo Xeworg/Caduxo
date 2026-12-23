@@ -1,6 +1,6 @@
 /**
- * Narrow bridge and state controller for the optional Windows login startup
- * setting (T4 / S1).
+ * Narrow bridge and state controller for the optional operating-system login
+ * startup setting (T4 / S1; Windows and Linux user sessions).
  *
  * The native side owns the operating-system registration and reports the
  * actual plugin status. This module never persists a duplicate setting: the
@@ -35,7 +35,7 @@ export interface WindowsStartupErrorFormat {
 }
 
 export interface WindowsStartupSnapshot {
-  /** Windows-only card visibility. Hidden for web/unsupported platforms. */
+  /** OS login startup card visibility. Hidden for web/unsupported platforms. */
   visible: boolean;
   /** Actual OS plugin status, never an optimistic requested value. */
   checked: boolean;

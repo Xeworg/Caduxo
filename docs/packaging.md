@@ -192,24 +192,46 @@ No installer required. No registry modifications.
 
 ---
 
-## Windows Login Startup (Optional)
+## Automatic Startup (Optional — Windows and Linux User Sessions)
 
-Caduxo provides an optional **Start with Windows** toggle in Configuration, visible only on Windows. It is off when the operating system has no existing registration and never enables itself silently. The feature uses the official Tauri v2 `tauri-plugin-autostart` plugin (2.5.0) to read and update the current user's interactive login startup entry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `Caduxo`).
+Caduxo provides an optional **Automatic startup** card in Configuration with the toggle **Start with the operating system** (Spanish: «Inicio automático» / «Iniciar con el sistema operativo»), visible only on Windows and Linux. It is off when the operating system has no existing registration and never enables itself silently. The feature uses the official Tauri v2 `tauri-plugin-autostart` plugin (2.5.0) to read and update the current user's interactive login startup entry:
 
-- It launches Caduxo at interactive user sign-in; it is **not** a Windows service.
+- **Windows**: per-user `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value `Caduxo`, pointing at the current `Caduxo.exe`.
+- **Linux**: per-user XDG autostart file `~/.config/autostart/Caduxo.desktop` with `[Desktop Entry]`, `Type=Application`, `Name=Caduxo`, `Terminal=false`, and `Exec=` pointing at the current executable (an AppImage uses the `APPIMAGE` path when present; raw/dev runs use the current executable path).
+
+- It launches Caduxo at interactive user sign-in; it is **not** a Windows service and **not** a systemd unit or other background service.
 - It runs per user and requires no administrator rights or UAC elevation.
-- It does not create scheduled tasks, startup delays, credentials, or custom registry code.
-- The plugin's actual OS status is the single source of truth; failures show the existing localized error alert and never optimistically flip the toggle.
-- On Linux, macOS, and web builds the toggle is not exposed and no startup registration or update is performed.
+- It does not create scheduled tasks, startup delays, credentials, custom registry code, or custom XDG shell code.
+- The plugin's actual OS status is the single source of truth; the status is read back after every mutation, failures show the existing localized error alert, and the toggle is never optimistically flipped.
+- No duplicate database setting is stored; the OS registration is the only state.
+- On macOS and web builds the toggle is not exposed and no startup registration or update is performed.
 
-For an installed Windows build, the startup entry targets the installed `Caduxo.exe`; for the portable `.exe`, it targets that executable's current path, so moving the portable file requires toggling the option off and on again from the new location.
+For an installed Windows build, the startup entry targets the installed `Caduxo.exe`; for the portable `.exe`, it targets that executable's current path, so moving the portable file requires toggling the option off and on again from the new location. On Linux, moving the raw binary or AppImage path likewise requires toggling the option off and on again so the desktop entry is regenerated with the new path.
+
+### Linux Isolated Verification (User-Session Autostart)
+
+The real Linux plugin path is exercised by `src-tauri/tests/linux_autostart.rs` using Tauri's mock runtime (`tauri` dev feature `test`) and `tauri_plugin_autostart::ManagerExt`. The test points `HOME` at a fresh temporary directory before plugin setup and verifies:
+
+1. Initial `is_enabled()` readback is false and no desktop entry exists.
+2. Enabling creates `~/.config/autostart/Caduxo.desktop` with `[Desktop Entry]`, `Type=Application`, `Name=Caduxo`, `Terminal=false`, and `Exec=` matching the current executable path.
+3. Plugin readback (`is_enabled()`, the same read path used by the typed command) reports true after enable.
+4. Disabling removes the desktop entry and readback reports false.
+5. The created path stays under the temporary `HOME`; the real user's `~/.config/autostart` is not modified.
+
+Run it with:
+
+```bash
+cargo test --manifest-path src-tauri/Cargo.toml --test linux_autostart -- --test-threads=1
+```
+
+**Current Linux verification caveat**: this isolated test proves the real plugin writes, reads, and removes the XDG autostart entry, but it does not log out/in to a real desktop session in the headless test environment. Actual desktop login/logout behavior remains to be confirmed manually on a Linux desktop session; the test never modifies the real user's autostart directory.
 
 ### Manual Installed-Windows Smoke Test
 
-Automated checks run on Linux against a fake adapter only; they do not exercise the Windows registry path. Complete this smoke test on a native installed Windows VM or dedicated test account before treating Windows login startup as verified:
+Automated checks run on Linux against a fake adapter and the isolated Linux plugin test; they do not exercise the Windows registry path. Complete this smoke test on a native installed Windows VM or dedicated test account before treating Windows login startup as verified:
 
 1. Install the MSI/NSIS build on a clean Windows test account and launch Caduxo.
-2. Open Configuration and confirm the "Start with Windows" card is visible and off, with no `Caduxo` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+2. Open Configuration and confirm the "Automatic startup" card with the "Start with the operating system" toggle is visible and off, with no `Caduxo` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 3. Enable the toggle; confirm it stays on, the registry entry points to the installed `Caduxo.exe`, and Caduxo starts after signing out and back in (interactive user sign-in, not a service).
 4. Disable the toggle; confirm the registry entry is removed and Caduxo does not start on the next sign-in.
 5. Confirm a forced failure shows the localized error alert, leaves the switch unchanged, and keeps the toggle unavailable while status is unresolved.
@@ -316,4 +338,4 @@ The database file is `caduxo.db` (with optional `.db-wal` and `.db-shm` sidecars
 | GTK 3 | System package (Linux) | Linux UI |
 | SQLite | Bundled (via `rusqlite` / `sqlx`) | All platforms |
 | OpenSSL | System package | HTTPS-capable Tauri plugins |
-| `tauri-plugin-autostart` 2.5.0 | Bundled via Cargo | Optional Windows login startup toggle |
+| `tauri-plugin-autostart` 2.5.0 | Bundled via Cargo | Optional user-session login startup toggle (Windows and Linux) |

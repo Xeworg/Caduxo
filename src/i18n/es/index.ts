@@ -117,13 +117,14 @@ const es: BaseTranslation = {
         exit_application: "Cerrar la aplicación",
       },
     },
-    // Inicio opcional con Windows (T4 / S1). Se muestra solo en Windows según
-    // el estado del plugin del sistema; oculto en web/plataformas no admitidas.
+    // Inicio automático opcional del sistema operativo (T4 / S1; Windows y
+    // sesiones de usuario Linux). Se muestra según el estado del plugin del
+    // sistema; oculto en web/plataformas no admitidas.
     windowsStartup: {
-      sectionTitle: "Inicio en Windows",
-      label: "Iniciar con Windows",
+      sectionTitle: "Inicio automático",
+      label: "Iniciar con el sistema operativo",
       description:
-        "Cuando está activado, Caduxo se inicia automáticamente al iniciar sesión en Windows. Usa la entrada de inicio de tu cuenta de usuario, no un servicio de Windows. Puedes desactivarlo en cualquier momento.",
+        "Cuando está activado, Caduxo se inicia automáticamente al iniciar sesión en tu cuenta de usuario, en Windows o Linux. No se ejecuta como servicio y puedes desactivarlo en cualquier momento.",
     },
   },
 
