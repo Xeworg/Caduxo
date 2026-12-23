@@ -954,6 +954,17 @@ const en: BaseTranslation = {
     invalid: "Invalid",
     importLog: "Import Log",
     importButton: "Import {n} Products",
+    importButtonCreate: "Create {n} product",
+    importButtonCreate_plural: "Create {n} products",
+    importButtonAttach: "Attach {n} barcode",
+    importButtonAttach_plural: "Attach {n} barcodes",
+    importButtonMixed: "Create {create} · attach {attach}",
+    productsToCreate: "Products to create",
+    barcodesToAttach: "Barcodes to attach",
+    alreadyAttached: "Already attached",
+    attached: "Attached",
+    repeatSkuHint:
+      "Repeat the same SKU on multiple rows with different UPCs to attach them to one product; no additional column is needed.",
     importing: "Importing…",
     importAnotherFile: "Import Another File",
     selectFileAction: "Click to select a CSV file from your device",
@@ -978,6 +989,8 @@ const en: BaseTranslation = {
       unknownUnit: "Unknown unit",
       releasedSku: "Released SKU",
       releasedBarcode: "Released barcode",
+      attach: "Attach",
+      alreadyAttached: "Attached",
     },
     // Released SKU/barcode: advisory notices for rows whose identifier was
     // previously associated with a retired product. These rows pass through
@@ -995,15 +1008,20 @@ const en: BaseTranslation = {
       unknownUnitSuggest: 'Not in catalog — suggested: {suggested}',
       releasedSkuNotice: 'This SKU was released from a retired product — it will be reused.',
       releasedBarcodeNotice: 'This barcode was released from a retired product — it will be reused.',
+      attachToExisting: 'Barcode will be attached to existing SKU <code>{sku}</code>',
+      attachToNew: 'Barcode will be attached to the new SKU <code>{sku}</code>',
+      barcodeAlreadyAttached: 'Barcode is already attached to SKU <code>{sku}</code>',
     },
     // Import result actions
     actions: {
       created: "Created",
       updated: "Updated",
+      attached: "Attached",
       skipped: "Skipped",
       invalid: "Invalid",
       skuCreated: "SKU {sku} created",
       skuUpdated: "SKU {sku} updated",
+      skuAttached: "Barcode attached to SKU {sku}",
     },
     // Localized reason codes emitted by the backend. The frontend
     // dispatches on the matching code in `src-tauri/src/services/csv_io.rs`
@@ -1014,6 +1032,7 @@ const en: BaseTranslation = {
       requiredFieldSku: "Required field missing: SKU",
       requiredFieldDescription: "Required field missing: description",
       skuAlreadyExists: "SKU {sku} already exists",
+      barcodeAlreadyAttached: "Barcode already attached to SKU {sku}",
       skuConflictManual: "SKU conflict requires manual resolution",
       barcodeBelongsToOtherProduct:
         "Barcode {barcode} belongs to another product",

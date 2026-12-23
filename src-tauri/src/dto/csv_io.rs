@@ -77,6 +77,22 @@ pub enum CsvPreviewRowStatus {
         existing_product_id: String,
         existing_sku: String,
     },
+    /// Compatible repeated-SKU group row that will attach its barcode to a
+    /// product. `existing_product_id` is `Some` when attaching to an existing
+    /// active product and `None` when the product is created by another row of
+    /// the same group in this import.
+    AttachBarcode {
+        existing_product_id: Option<String>,
+        existing_sku: String,
+    },
+    /// Compatible repeated-SKU group row whose barcode is already attached to
+    /// the target product (existing active product or an earlier row of the
+    /// same new-product group). Non-blocking and idempotent: confirming makes
+    /// no change for this row (`reason_code = barcode_already_attached`).
+    BarcodeAlreadyAttached {
+        existing_product_id: Option<String>,
+        existing_sku: String,
+    },
     /// Barcode already exists in the database.
     DuplicateBarcode {
         existing_product_id: String,
@@ -181,6 +197,13 @@ pub struct CsvPreviewResponse {
     pub released_barcode_count: usize,
     /// Rows that are missing a required field (SKU or description).
     pub missing_required_count: usize,
+    /// Distinct new products confirming will create (one per new SKU/group).
+    pub create_product_count: usize,
+    /// Compatible repeated-SKU rows whose barcodes confirming will attach.
+    pub attach_barcode_count: usize,
+    /// Compatible repeated-SKU rows whose barcodes are already attached and
+    /// will be skipped idempotently.
+    pub already_attached_count: usize,
     /// Detailed per-row classification.
     pub rows: Vec<CsvPreviewRow>,
 }
@@ -262,6 +285,10 @@ pub enum CsvImportRowOutcome {
     },
     /// Row was updated (product fields changed, barcodes added).
     Updated { product_id: String, sku: String },
+    /// Row attached its barcode to an existing active product or to a product
+    /// created by another row of the same compatible repeated-SKU group,
+    /// without editing product metadata or replacing the primary barcode.
+    Attached { product_id: String, sku: String },
     /// Row was skipped because it was invalid.
     ///
     /// `reason` keeps the existing English canonical text as a fallback;
@@ -298,6 +325,8 @@ pub struct CsvImportResult {
     pub skipped: usize,
     /// Rows updated.
     pub updated: usize,
+    /// Rows whose barcode was attached to an existing or newly-created product.
+    pub attached: usize,
     /// Rows that could not be committed (validation errors).
     pub invalid: usize,
     /// Detailed per-row outcomes (all rows, ordered by row_index).

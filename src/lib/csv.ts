@@ -52,6 +52,18 @@ export type CsvPreviewRowStatus =
         existing_sku: string;
      }
    | {
+        kind: "attach_barcode";
+        /** Existing active product id, or `null` for a new product created by another row in the same group. */
+        existing_product_id: string | null;
+        existing_sku: string;
+     }
+   | {
+        kind: "barcode_already_attached";
+        /** Existing active product id, or `null` for another row in the same new-product group. */
+        existing_product_id: string | null;
+        existing_sku: string;
+     }
+   | {
         kind: "duplicate_barcode";
         existing_product_id: string;
         existing_barcode: string;
@@ -119,6 +131,12 @@ export interface CsvPreviewResponse {
    duplicate_sku_count: number;
    duplicate_barcode_count: number;
    missing_required_count: number;
+   /** Distinct new products confirming will create. */
+   create_product_count: number;
+   /** Compatible repeated-SKU rows whose barcodes confirming will attach. */
+   attach_barcode_count: number;
+   /** Compatible repeated-SKU rows whose barcodes are already attached. */
+   already_attached_count: number;
    /** Advisory count of rows whose SKU matches only a retired product (PR `product-lifecycle-reusable-identifiers`). */
    released_sku_count: number;
    /** Advisory count of rows whose barcode matches only a retired product (PR `product-lifecycle-reusable-identifiers`). */
@@ -160,6 +178,7 @@ export type CsvImportRowOutcome =
         reason_code?: string | null;
      }
    | { action: "updated"; product_id: string; sku: string }
+   | { action: "attached"; product_id: string; sku: string }
    | {
         action: "invalid";
         /** Human-readable English fallback text from the backend. */
@@ -184,6 +203,8 @@ export interface CsvImportResult {
    skipped: number;
    updated: number;
    invalid: number;
+   /** Rows whose barcode was attached to an existing or newly-created product. */
+   attached: number;
    rows: CsvImportRowResult[];
 }
 

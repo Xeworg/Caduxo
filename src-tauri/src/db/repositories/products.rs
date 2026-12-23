@@ -969,6 +969,33 @@ pub async fn find_by_barcode_exact_including_retired(
     find_by_barcode_exact(pool, barcode).await
 }
 
+/// Looks up the non-retired owner of an exact barcode, preferring an active
+/// owner over an archived one. CSV repeated-SKU grouping uses this to detect
+/// another product's barcode before attaching without changing the shared
+/// scanner/search lookup contracts.
+pub async fn find_non_retired_barcode_owner(
+    pool: &SqlitePool,
+    barcode: &str,
+) -> Result<Option<(String, String)>, sqlx::Error> {
+    sqlx::query_as::<_, (String, String)>(
+        r#"
+        SELECT pb.product_id, pb.barcode
+        FROM product_barcodes pb
+        INNER JOIN products p ON p.id = pb.product_id
+        WHERE pb.barcode = $1 AND p.lifecycle != 'retired'
+        ORDER BY CASE p.lifecycle
+            WHEN 'active' THEN 0
+            WHEN 'archived' THEN 1
+            ELSE 2
+        END
+        LIMIT 1
+        "#,
+    )
+    .bind(barcode)
+    .fetch_optional(pool)
+    .await
+}
+
 /// Looks up a product by exact SKU, returning every match including retired rows.
 /// The CSV classifier uses this to distinguish "retired-only match"
 /// (`ReleasedSku`) from "active-or-archived match" (`DuplicateSku`). The `lifecycle`

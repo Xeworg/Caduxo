@@ -1191,6 +1191,94 @@ Caduxo shall allow users to map CSV columns manually when the source file uses d
 
 Caduxo shall show an import preview with duplicate warnings before committing imported products.
 
+### Requirement: repeated SKU rows attach multiple UPCs
+
+A repeated-SKU CSV layout (`upc,sku,description` repeated for each barcode,
+with no extra column required) SHALL group rows that share the same trimmed
+SKU, compatible file-side product fields (required description plus any
+optional fields the file actually maps), and at least two distinct literal
+values in the regular mapped UPC/barcode column. Optional
+`additional_barcodes` values SHALL NOT by themselves trigger grouping; a
+same-primary/extra-list legacy file stays under the existing row-by-row
+strategy, while a qualifying group still honors `additional_barcodes` mapping
+or its explicit-null opt-out. The group SHALL work under the ordinary
+preview/confirm flow without selecting an overwrite strategy or mapping
+`additional_barcodes`. Existing single-row Skip/Update/Review outcomes,
+explicit `additional_barcodes` mapping/opt-out, and released-identifier
+contracts remain unchanged.
+
+For a compatible repeated group with no non-retired SKU owner, confirmation
+SHALL create one product with every distinct UPC attached (the first row's
+barcode cell as primary, later codes non-primary). For a compatible repeated
+group whose SKU belongs to an existing active product, the SKU identifies the
+active product for this barcode-only case: confirmation SHALL append only the
+missing UPCs as non-primary barcodes, preserving the existing primary barcode
+and all stored product metadata (no metadata edit, no updated_at change).
+Only metadata supplied by the CSV is compared against the existing product;
+absent optional columns SHALL NOT be compared to defaults or treated as a
+conflict with locally enriched category, unit, alert-days, or notes metadata,
+and are never overwritten. Existing codes already attached to the target
+product are idempotent no-ops. Preview SHALL distinguish create versus
+attach rows (`attach_barcode`, `barcode_already_attached`) and expose
+`create_product_count`, `attach_barcode_count`, and `already_attached_count`;
+import results SHALL expose `attached` rows and the UI button/summary SHALL
+reflect the actual create-versus-attach actions, including files containing
+only an existing SKU. Rows with mixed in-file metadata, invalid fields, an
+archived SKU owner, a supplied-metadata mismatch against the existing product,
+or a barcode owned by another active/archived product SHALL NOT be
+auto-attached; mixed metadata/archived owners keep the existing per-row
+outcomes, an existing supplied-metadata mismatch keeps the conflict outcomes
+without changes, and an other-owner barcode conflict rejects the whole group
+without creating a product, attaching other group codes, mutating the owner,
+or changing counters. Exact UPC strings including leading zeros are preserved
+verbatim.
+
+#### Scenario: repeated SKU creates one product with all UPCs
+
+- GIVEN a CSV has rows `7501111111111,REP-NEW,Repeated product` and
+  `0002222222222,REP-NEW,Repeated product`
+- WHEN previewed and imported with the default strategy and no explicit
+  `additional_barcodes` mapping
+- THEN preview shows one product to create plus one barcode to attach and
+  marks the second row as attaching to the new SKU
+- AND import creates one product whose primary barcode is
+  `7501111111111` and whose secondary barcode is `0002222222222`
+- AND both exact codes and the SKU resolve to that same product
+
+#### Scenario: repeated SKU appends UPCs to an existing active product
+
+- GIVEN an active product with primary barcode `7503333333333` and locally
+  stored notes/alert-days/unit/category metadata exists
+- WHEN an ordinary `upc,sku,description` file repeats that SKU with identical
+  file-side description and distinct new UPCs under the default strategy
+- THEN preview is actionable with create count zero and attach count equal to
+  the new rows
+- AND absent CSV optional columns do not conflict with or overwrite the local
+  metadata
+- AND confirmation attaches the new UPCs without changing the primary barcode,
+  metadata, or `updated_at`
+- AND confirming the same file again reports the codes as already attached
+  and leaves stored barcodes unchanged
+
+#### Scenario: legacy same-primary extra-list file keeps row-by-row behavior
+
+- GIVEN repeated rows share one regular UPC value but differ only in optional
+  `additional_barcodes` lists
+- WHEN previewed and imported under the default strategy
+- THEN the rows do not form a repeated-UPC group and keep existing
+  single-row outcomes without merging the later optional list
+
+#### Scenario: incompatible repeated group is rejected safely
+
+- GIVEN repeated SKU rows have mixed in-file metadata, an archived owner, a
+  supplied-metadata mismatch against the existing product, or a UPC owned by
+  another active/archived product
+- WHEN previewed or imported
+- THEN mixed metadata, supplied-metadata mismatches, and archived owners keep
+  the existing per-row conflict semantics
+- AND an other-owner barcode conflict blocks the group without product,
+  barcode, owner, or counter changes
+
 ### Requirement: multi-barcode CSV export/import round trip
 
 Caduxo shall preserve every barcode of a product across the canonical

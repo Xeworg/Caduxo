@@ -13,7 +13,7 @@
 //! Slice 10b. Logging at this layer avoids logging raw row content (no
 //! SKU/barcode/description/notes values).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -25,7 +25,7 @@ use crate::dto::csv_io::{
     CsvPreviewRowStatus, ReportExportInput,
 };
 use crate::dto::dashboard::DashboardFilters;
-use crate::dto::products::ProductLifecycle;
+use crate::dto::products::{ProductLifecycle, ProductResponse};
 use crate::error::{AppError, DomainError, InfrastructureError};
 use crate::pdf::locale::Locale;
 use crate::services::user_messages::{user_message, UserMessage};
@@ -50,6 +50,8 @@ pub const REASON_CODE_REQUIRED_FIELD_SKU: &str = "required_field_sku";
 pub const REASON_CODE_REQUIRED_FIELD_DESCRIPTION: &str = "required_field_description";
 /// SKU already exists in the database (import skip strategy).
 pub const REASON_CODE_SKU_ALREADY_EXISTS: &str = "sku_already_exists";
+/// Barcode is already attached to the target product (idempotent group row).
+pub const REASON_CODE_BARCODE_ALREADY_ATTACHED: &str = "barcode_already_attached";
 /// SKU conflict requires manual resolution (import review strategy).
 pub const REASON_CODE_SKU_CONFLICT_MANUAL: &str = "sku_conflict_manual";
 /// Barcode belongs to another product (import skip/update strategy).
@@ -242,6 +244,475 @@ fn push_additional_barcode_value(values: &mut Vec<String>, raw_token: &str, prim
 }
 
 // ============================================================
+// Parsed rows and repeated-SKU grouping
+// ============================================================
+
+/// Parsed representation of one CSV data row shared by preview and import so
+/// both follow the exact same mapping, trimming and explicit-null semantics.
+#[derive(Debug, Clone)]
+struct ParsedCsvRow {
+    row_index: usize,
+    raw: Vec<String>,
+    sku: Option<String>,
+    description: Option<String>,
+    barcode: Option<String>,
+    additional_barcodes: Vec<String>,
+    category_name: Option<String>,
+    default_unit: Option<String>,
+    default_alert_days_before: Option<i32>,
+    notes: Option<String>,
+}
+
+fn parse_csv_row(
+    record: &csv::StringRecord,
+    row_index: usize,
+    mapping: &CsvColumnMapping,
+) -> ParsedCsvRow {
+    let raw: Vec<String> = record.iter().map(|s| s.to_string()).collect();
+    let field = |slot: Option<usize>| -> Option<String> {
+        slot.and_then(|i| record.get(i))
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let barcode = field(mapping.barcode);
+    let additional_barcodes = parse_additional_barcodes(
+        mapping
+            .additional_barcodes
+            .flatten()
+            .and_then(|i| record.get(i)),
+        barcode.as_deref(),
+    );
+    let default_alert_days_before = mapping
+        .default_alert_days_before
+        .and_then(|i| record.get(i))
+        .and_then(|s| {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                trimmed.parse::<i32>().ok()
+            }
+        });
+
+    ParsedCsvRow {
+        row_index,
+        raw,
+        sku: field(mapping.sku),
+        description: field(mapping.description),
+        barcode,
+        additional_barcodes,
+        category_name: field(mapping.category),
+        default_unit: field(mapping.default_unit),
+        default_alert_days_before,
+        notes: field(mapping.notes),
+    }
+}
+
+/// All literal barcode values carried by one row, primary first, duplicates
+/// removed without changing exact textual values (including leading zeros).
+fn row_barcode_values(row: &ParsedCsvRow) -> Vec<String> {
+    let mut values = Vec::new();
+    if let Some(b) = row.barcode.as_deref() {
+        values.push(b.to_string());
+    }
+    for extra in &row.additional_barcodes {
+        if !values.iter().any(|existing| existing == extra) {
+            values.push(extra.clone());
+        }
+    }
+    values
+}
+
+/// Local row validity used to decide which rows may join a repeated group.
+/// Mirrors the required-field/domain validation shared by preview and import
+/// without touching the database.
+fn parsed_row_is_locally_valid(row: &ParsedCsvRow) -> bool {
+    let Some(sku) = row.sku.as_deref() else {
+        return false;
+    };
+    let Some(description) = row.description.as_deref() else {
+        return false;
+    };
+    if validate_sku(sku).is_err() || validate_description(description).is_err() {
+        return false;
+    }
+    if row_barcode_values(row)
+        .iter()
+        .any(|barcode| validate_barcode(barcode).is_err())
+    {
+        return false;
+    }
+    if let Some(days) = row.default_alert_days_before {
+        if !(0..=3650).contains(&days) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Product metadata resolved from a CSV row; repeated rows must agree on every
+/// executable file-side field before they are merged into one product
+/// operation. Presence flags let existing-product compatibility ignore fields
+/// the file does not supply (for example, a barcode-only `upc,sku,description`
+/// file must not conflict with locally enriched catalog metadata).
+#[derive(Debug, Clone)]
+struct RowMetadata {
+    description: String,
+    category_id: Option<String>,
+    category_supplied: bool,
+    default_unit: Option<String>,
+    default_alert_days_before: i32,
+    alert_days_supplied: bool,
+    notes: Option<String>,
+}
+
+impl RowMetadata {
+    fn from_row(row: &ParsedCsvRow, category_id: Option<String>) -> Option<Self> {
+        Some(Self {
+            description: row.description.clone()?,
+            category_id,
+            category_supplied: row.category_name.is_some(),
+            default_unit: row.default_unit.clone(),
+            default_alert_days_before: row.default_alert_days_before.unwrap_or(30),
+            alert_days_supplied: row.default_alert_days_before.is_some(),
+            notes: row.notes.clone(),
+        })
+    }
+
+    /// In-file compatibility for repeated rows: present values must agree; an
+    /// omitted alert-days cell and an explicit 30 share the same executable
+    /// default.
+    fn file_compatible(&self, other: &Self) -> bool {
+        self.description == other.description
+            && self.category_id == other.category_id
+            && self.default_unit == other.default_unit
+            && self.default_alert_days_before == other.default_alert_days_before
+            && self.notes == other.notes
+    }
+
+    /// Existing-product compatibility: the SKU identifies the active product
+    /// in this barcode-only case, so only file-supplied metadata is compared.
+    /// Absent optional columns never conflict with locally stored category,
+    /// unit, alert-days, or notes metadata (and are never overwritten).
+    fn matches_product(&self, product: &ProductResponse) -> bool {
+        if self.description != product.description {
+            return false;
+        }
+        if self.category_supplied {
+            let categories_match = match self.category_id.as_deref() {
+                Some(category_id) => {
+                    product.category_ids.len() == 1 && product.category_ids[0] == category_id
+                }
+                None => product.category_ids.is_empty(),
+            };
+            if !categories_match {
+                return false;
+            }
+        }
+        if let Some(unit) = self.default_unit.as_deref() {
+            if product.default_unit.as_deref() != Some(unit) {
+                return false;
+            }
+        }
+        if self.alert_days_supplied
+            && self.default_alert_days_before != product.default_alert_days_before
+        {
+            return false;
+        }
+        if let Some(notes) = self.notes.as_deref() {
+            if product.notes.as_deref() != Some(notes) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+#[derive(Debug)]
+enum RepeatedGroupKind {
+    /// No non-retired SKU owner: one fresh product is created with every code
+    /// in the group.
+    CreateProduct,
+    /// Existing active product with matching metadata: missing codes are
+    /// appended as non-primary barcodes without editing metadata.
+    AttachExisting {
+        product_id: String,
+        existing_codes: HashSet<String>,
+    },
+    /// A barcode belongs to another active/archived product: the whole group
+    /// is blocked without partial writes.
+    BlockedBarcode {
+        existing_product_id: String,
+        existing_barcode: String,
+    },
+}
+
+#[derive(Debug)]
+struct RepeatedGroupPlan {
+    sku: String,
+    row_indices: Vec<usize>,
+    metadata: RowMetadata,
+    kind: RepeatedGroupKind,
+}
+
+/// Builds narrow repeated-SKU plans for rows that share the same normalized
+/// SKU, a compatible file-side product row, and at least two distinct literal
+/// values in the regular mapped UPC/barcode column. Optional
+/// `additional_barcodes` lists are honored once a group qualifies but do not
+/// themselves trigger grouping. Rows with mixed metadata/invalid fields,
+/// archived owners, supplied-metadata conflicts, or single-row SKUs are left
+/// ungrouped so the existing single-row preview/import contract runs unchanged.
+async fn build_repeated_group_plans(
+    pool: &DbPool,
+    rows: &[ParsedCsvRow],
+) -> Result<(Vec<Option<usize>>, Vec<RepeatedGroupPlan>), AppError> {
+    use crate::db::repositories::products as products_repo;
+
+    let mut group_for_row: Vec<Option<usize>> = vec![None; rows.len()];
+    let mut sku_order: Vec<String> = Vec::new();
+    // sku -> (row indices, first metadata, all metadata equal so far)
+    let mut sku_buckets: HashMap<String, (Vec<usize>, RowMetadata, bool)> = HashMap::new();
+
+    for (idx, row) in rows.iter().enumerate() {
+        if !parsed_row_is_locally_valid(row) {
+            continue;
+        }
+        let Some(sku) = row.sku.clone() else {
+            continue;
+        };
+        let category_id = resolve_category_name(pool, row.category_name.as_deref()).await?;
+        let Some(metadata) = RowMetadata::from_row(row, category_id) else {
+            continue;
+        };
+        if let Some((indices, existing_metadata, compatible)) = sku_buckets.get_mut(&sku) {
+            indices.push(idx);
+            if *compatible && !existing_metadata.file_compatible(&metadata) {
+                *compatible = false;
+            }
+        } else {
+            sku_order.push(sku.clone());
+            sku_buckets.insert(sku, (vec![idx], metadata, true));
+        }
+    }
+
+    let mut plans: Vec<RepeatedGroupPlan> = Vec::new();
+    for sku in sku_order {
+        let Some((indices, metadata, compatible)) = sku_buckets.remove(&sku) else {
+            continue;
+        };
+        if indices.len() < 2 || !compatible {
+            continue;
+        }
+
+        let mut distinct_regular_upcs: Vec<String> = Vec::new();
+        let mut distinct_codes: Vec<String> = Vec::new();
+        for &idx in &indices {
+            if let Some(primary) = rows[idx].barcode.as_deref() {
+                if !distinct_regular_upcs
+                    .iter()
+                    .any(|existing| existing == primary)
+                {
+                    distinct_regular_upcs.push(primary.to_string());
+                }
+            }
+            for code in row_barcode_values(&rows[idx]) {
+                if !distinct_codes.iter().any(|existing| existing == &code) {
+                    distinct_codes.push(code);
+                }
+            }
+        }
+        if distinct_regular_upcs.len() < 2 {
+            continue;
+        }
+
+        let non_retired_owner = find_non_retired_sku_owner(pool, &sku).await?;
+        let kind = if let Some((product_id, _)) = non_retired_owner {
+            let Some(product) = products_repo::get_product(pool, &product_id).await? else {
+                continue;
+            };
+            let active = match product.lifecycle {
+                Some(ProductLifecycle::Active) => true,
+                Some(_) => false,
+                None => product.is_active,
+            };
+            if !active || !metadata.matches_product(&product) {
+                continue;
+            }
+            let existing_codes: HashSet<String> =
+                products_repo::list_barcodes(pool, &product_id)
+                    .await?
+                    .into_iter()
+                    .map(|barcode| barcode.barcode)
+                    .collect();
+            let mut conflict: Option<(String, String)> = None;
+            for code in &distinct_codes {
+                if existing_codes.contains(code) {
+                    continue;
+                }
+                if let Some((owner_id, owner_barcode)) =
+                    products_repo::find_non_retired_barcode_owner(pool, code).await?
+                {
+                    if owner_id != product_id {
+                        conflict = Some((owner_id, owner_barcode));
+                        break;
+                    }
+                }
+            }
+            if let Some((existing_product_id, existing_barcode)) = conflict {
+                RepeatedGroupKind::BlockedBarcode {
+                    existing_product_id,
+                    existing_barcode,
+                }
+            } else {
+                RepeatedGroupKind::AttachExisting {
+                    product_id,
+                    existing_codes,
+                }
+            }
+        } else {
+            let mut conflict: Option<(String, String)> = None;
+            for code in &distinct_codes {
+                if let Some((owner_id, owner_barcode)) =
+                    products_repo::find_non_retired_barcode_owner(pool, code).await?
+                {
+                    conflict = Some((owner_id, owner_barcode));
+                    break;
+                }
+            }
+            if let Some((existing_product_id, existing_barcode)) = conflict {
+                RepeatedGroupKind::BlockedBarcode {
+                    existing_product_id,
+                    existing_barcode,
+                }
+            } else {
+                RepeatedGroupKind::CreateProduct
+            }
+        };
+
+        let plan_index = plans.len();
+        for &idx in &indices {
+            group_for_row[idx] = Some(plan_index);
+        }
+        plans.push(RepeatedGroupPlan {
+            sku,
+            row_indices: indices,
+            metadata,
+            kind,
+        });
+    }
+
+    Ok((group_for_row, plans))
+}
+
+async fn classify_rows_for_preview(
+    pool: &DbPool,
+    rows: &[ParsedCsvRow],
+    group_for_row: &[Option<usize>],
+    plans: &[RepeatedGroupPlan],
+) -> Result<Vec<CsvPreviewRowStatus>, AppError> {
+    let mut statuses: Vec<Option<CsvPreviewRowStatus>> = vec![None; rows.len()];
+
+    for plan in plans {
+        match &plan.kind {
+            RepeatedGroupKind::BlockedBarcode {
+                existing_product_id,
+                existing_barcode,
+            } => {
+                for &idx in &plan.row_indices {
+                    statuses[idx] = Some(CsvPreviewRowStatus::DuplicateBarcode {
+                        existing_product_id: existing_product_id.clone(),
+                        existing_barcode: existing_barcode.clone(),
+                    });
+                }
+            }
+            RepeatedGroupKind::CreateProduct => {
+                let rep_idx = plan.row_indices[0];
+                let rep = &rows[rep_idx];
+                let (rep_status, _, _, _, _) = classify_row(
+                    pool,
+                    &rep.sku,
+                    &rep.description,
+                    &rep.barcode,
+                    &rep.additional_barcodes,
+                    &rep.default_unit,
+                    rep.default_alert_days_before,
+                )
+                .await;
+                let mut seen_codes: HashSet<String> =
+                    row_barcode_values(rep).into_iter().collect();
+                statuses[rep_idx] = Some(rep_status);
+                for &idx in plan.row_indices.iter().skip(1) {
+                    let row = &rows[idx];
+                    let codes = row_barcode_values(row);
+                    let has_new = codes.iter().any(|code| !seen_codes.contains(code));
+                    statuses[idx] = Some(if has_new {
+                        CsvPreviewRowStatus::AttachBarcode {
+                            existing_product_id: None,
+                            existing_sku: plan.sku.clone(),
+                        }
+                    } else {
+                        CsvPreviewRowStatus::BarcodeAlreadyAttached {
+                            existing_product_id: None,
+                            existing_sku: plan.sku.clone(),
+                        }
+                    });
+                    for code in codes {
+                        seen_codes.insert(code);
+                    }
+                }
+            }
+            RepeatedGroupKind::AttachExisting {
+                product_id,
+                existing_codes,
+            } => {
+                let mut seen_codes = existing_codes.clone();
+                for &idx in &plan.row_indices {
+                    let row = &rows[idx];
+                    let codes = row_barcode_values(row);
+                    let has_new = codes.iter().any(|code| !seen_codes.contains(code));
+                    statuses[idx] = Some(if has_new {
+                        CsvPreviewRowStatus::AttachBarcode {
+                            existing_product_id: Some(product_id.clone()),
+                            existing_sku: plan.sku.clone(),
+                        }
+                    } else {
+                        CsvPreviewRowStatus::BarcodeAlreadyAttached {
+                            existing_product_id: Some(product_id.clone()),
+                            existing_sku: plan.sku.clone(),
+                        }
+                    });
+                    for code in codes {
+                        seen_codes.insert(code);
+                    }
+                }
+            }
+        }
+    }
+
+    for (idx, row) in rows.iter().enumerate() {
+        if group_for_row[idx].is_some() {
+            continue;
+        }
+        let (status, _, _, _, _) = classify_row(
+            pool,
+            &row.sku,
+            &row.description,
+            &row.barcode,
+            &row.additional_barcodes,
+            &row.default_unit,
+            row.default_alert_days_before,
+        )
+        .await;
+        statuses[idx] = Some(status);
+    }
+
+    Ok(statuses
+        .into_iter()
+        .map(|status| status.expect("preview status must be set"))
+        .collect())
+}
+
+// ============================================================
 // Preview
 // ============================================================
 
@@ -285,84 +756,39 @@ pub async fn preview_product_csv(
         }));
     }
 
-    let mut rows: Vec<CsvPreviewRow> = Vec::new();
-    let mut valid_rows: usize = 0;
-    let mut duplicate_sku_count: usize = 0;
-    let mut duplicate_barcode_count: usize = 0;
-    let mut released_sku_count: usize = 0;
-    let mut released_barcode_count: usize = 0;
-    let mut missing_required_count: usize = 0;
-
+    let mut parsed_rows: Vec<ParsedCsvRow> = Vec::new();
     for (idx, record_result) in reader.records().enumerate() {
         let record = record_result.map_err(|e| {
             AppError::Domain(DomainError::Validation {
                 message: format!("Failed to read CSV row {}: {e}", idx + 2),
             })
         })?;
+        parsed_rows.push(parse_csv_row(&record, idx + 1, &mapping));
+    }
 
-        let raw: Vec<String> = record.iter().map(|s| s.to_string()).collect();
+    let (group_for_row, plans) = build_repeated_group_plans(pool, &parsed_rows).await?;
+    let statuses =
+        classify_rows_for_preview(pool, &parsed_rows, &group_for_row, &plans).await?;
 
-        let sku = mapping
-            .sku
-            .and_then(|i| record.get(i))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let description = mapping
-            .description
-            .and_then(|i| record.get(i))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let barcode = mapping
-            .barcode
-            .and_then(|i| record.get(i))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let additional_barcodes = parse_additional_barcodes(
-            mapping.additional_barcodes.flatten().and_then(|i| record.get(i)),
-            barcode.as_deref(),
-        );
-        let category = mapping
-            .category
-            .and_then(|i| record.get(i))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let default_unit = mapping
-            .default_unit
-            .and_then(|i| record.get(i))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let notes = mapping
-            .notes
-            .and_then(|i| record.get(i))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let default_alert_days_before = mapping
-            .default_alert_days_before
-            .and_then(|i| record.get(i))
-            .and_then(|s| {
-                let trimmed = s.trim();
-                if trimmed.is_empty() {
-                    return None;
-                }
-                trimmed.parse::<i32>().ok()
-            });
+    let mut rows: Vec<CsvPreviewRow> = Vec::with_capacity(parsed_rows.len());
+    let mut valid_rows: usize = 0;
+    let mut duplicate_sku_count: usize = 0;
+    let mut duplicate_barcode_count: usize = 0;
+    let mut released_sku_count: usize = 0;
+    let mut released_barcode_count: usize = 0;
+    let mut missing_required_count: usize = 0;
+    let mut attach_barcode_count: usize = 0;
+    let mut already_attached_count: usize = 0;
+    let mut created_skus: HashSet<String> = HashSet::new();
 
-        let row_index = idx + 1; // 1-based, excluding header
-
-        let (status, sku_for_count, barcode_for_count, missing_field, invalid_reason) =
-            classify_row(
-                pool,
-                &sku,
-                &description,
-                &barcode,
-                &additional_barcodes,
-                &default_unit,
-                default_alert_days_before,
-            )
-            .await;
-
+    for (row, status) in parsed_rows.into_iter().zip(statuses.into_iter()) {
         match &status {
-            CsvPreviewRowStatus::Ok => valid_rows += 1,
+            CsvPreviewRowStatus::Ok => {
+                valid_rows += 1;
+                if let Some(sku) = &row.sku {
+                    created_skus.insert(sku.clone());
+                }
+            }
             CsvPreviewRowStatus::DuplicateSku { .. } => duplicate_sku_count += 1,
             CsvPreviewRowStatus::DuplicateBarcode { .. } => duplicate_barcode_count += 1,
             CsvPreviewRowStatus::ReleasedSku { .. } => {
@@ -373,6 +799,9 @@ pub async fn preview_product_csv(
                 // advisory notice for a released SKU`).
                 released_sku_count += 1;
                 valid_rows += 1;
+                if let Some(sku) = &row.sku {
+                    created_skus.insert(sku.clone());
+                }
             }
             CsvPreviewRowStatus::ReleasedBarcode { .. } => {
                 // Same release semantics as `ReleasedSku` (mirror column on
@@ -380,34 +809,42 @@ pub async fn preview_product_csv(
                 // the partial unique index; the new attach succeeds).
                 released_barcode_count += 1;
                 valid_rows += 1;
+                if let Some(sku) = &row.sku {
+                    created_skus.insert(sku.clone());
+                }
             }
             CsvPreviewRowStatus::MissingRequired { .. } => missing_required_count += 1,
             CsvPreviewRowStatus::Invalid { .. } => {}
             // UnknownUnit is non-blocking (warn-and-continue); still counts as valid.
-            CsvPreviewRowStatus::UnknownUnit { .. } => valid_rows += 1,
+            CsvPreviewRowStatus::UnknownUnit { .. } => {
+                valid_rows += 1;
+                if let Some(sku) = &row.sku {
+                    created_skus.insert(sku.clone());
+                }
+            }
+            CsvPreviewRowStatus::AttachBarcode { .. } => {
+                valid_rows += 1;
+                attach_barcode_count += 1;
+            }
+            CsvPreviewRowStatus::BarcodeAlreadyAttached { .. } => {
+                valid_rows += 1;
+                already_attached_count += 1;
+            }
         }
 
-        // Update sku/barcode to the values used for classification so the UI
-        // shows what was actually compared (empty when missing).
-        let _ = (sku_for_count, barcode_for_count);
-
-        let row = CsvPreviewRow {
-            row_index,
-            raw,
-            sku,
-            description,
-            barcode,
-            additional_barcodes,
-            category,
-            default_unit,
-            default_alert_days_before,
-            notes,
+        rows.push(CsvPreviewRow {
+            row_index: row.row_index,
+            raw: row.raw,
+            sku: row.sku,
+            description: row.description,
+            barcode: row.barcode,
+            additional_barcodes: row.additional_barcodes,
+            category: row.category_name,
+            default_unit: row.default_unit,
+            default_alert_days_before: row.default_alert_days_before,
+            notes: row.notes,
             status,
-        };
-
-        let _ = (missing_field, invalid_reason);
-
-        rows.push(row);
+        });
     }
 
     let total_rows = rows.len();
@@ -424,6 +861,9 @@ pub async fn preview_product_csv(
         released_sku_count,
         released_barcode_count,
         missing_required_count,
+        create_product_count: created_skus.len(),
+        attach_barcode_count,
+        already_attached_count,
         rows,
     })
 }
@@ -1059,97 +1499,73 @@ pub async fn import_product_csv(
         }));
     }
 
-    // Counters are updated by matching &outcome below — no is_review branch needed.
-
-    let mut rows: Vec<CsvImportRowResult> = Vec::new();
-    let mut created: usize = 0;
-    let mut skipped: usize = 0;
-    let mut updated: usize = 0;
-    let mut invalid: usize = 0;
-
+    let mut parsed_rows: Vec<ParsedCsvRow> = Vec::new();
     for (idx, record_result) in reader.records().enumerate() {
         let record = record_result.map_err(|e| {
             AppError::Domain(DomainError::Validation {
                 message: format!("Failed to read CSV row {}: {e}", idx + 2),
             })
         })?;
+        parsed_rows.push(parse_csv_row(&record, idx + 1, &mapping));
+    }
 
-        let row_index = idx + 1; // 1-based, excluding header
+    let (group_for_row, plans) = build_repeated_group_plans(pool, &parsed_rows).await?;
+    let mut outcomes: Vec<Option<CsvImportRowOutcome>> = vec![None; parsed_rows.len()];
 
-        let sku = mapping
-            .sku
-            .and_then(|i| record.get(i))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let description = mapping
-            .description
-            .and_then(|i| record.get(i))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let barcode = mapping
-            .barcode
-            .and_then(|i| record.get(i))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let additional_barcodes = parse_additional_barcodes(
-            mapping.additional_barcodes.flatten().and_then(|i| record.get(i)),
-            barcode.as_deref(),
-        );
-        let category_name = mapping
-            .category
-            .and_then(|i| record.get(i))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let default_unit = mapping
-            .default_unit
-            .and_then(|i| record.get(i))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let notes = mapping
-            .notes
-            .and_then(|i| record.get(i))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let default_alert_days_before = mapping
-            .default_alert_days_before
-            .and_then(|i| record.get(i))
-            .and_then(|s| {
-                let trimmed = s.trim();
-                if trimmed.is_empty() {
-                    return None;
-                }
-                trimmed.parse::<i32>().ok()
-            });
+    for idx in 0..parsed_rows.len() {
+        if outcomes[idx].is_some() {
+            continue;
+        }
+        if let Some(plan_index) = group_for_row[idx] {
+            let plan = &plans[plan_index];
+            let plan_outcomes =
+                import_repeated_group(pool, &parsed_rows, plan, input.strategy).await?;
+            for (&row_idx, outcome) in plan.row_indices.iter().zip(plan_outcomes.into_iter()) {
+                outcomes[row_idx] = Some(outcome);
+            }
+            continue;
+        }
 
+        let row = &parsed_rows[idx];
         // Resolve category name to id (no-op on empty/None).
-        let category_id = resolve_category_name(pool, category_name.as_deref()).await?;
-
+        let category_id = resolve_category_name(pool, row.category_name.as_deref()).await?;
         let outcome = import_row(
             pool,
-            &sku,
-            &description,
-            barcode.as_deref(),
-            &additional_barcodes,
+            &row.sku,
+            &row.description,
+            row.barcode.as_deref(),
+            &row.additional_barcodes,
             category_id.as_deref(),
-            default_unit.as_deref(),
-            default_alert_days_before,
-            notes.as_deref(),
+            row.default_unit.as_deref(),
+            row.default_alert_days_before,
+            row.notes.as_deref(),
             input.strategy,
         )
         .await?;
+        outcomes[idx] = Some(outcome);
+    }
 
+    let mut rows: Vec<CsvImportRowResult> = Vec::with_capacity(parsed_rows.len());
+    let mut created: usize = 0;
+    let mut skipped: usize = 0;
+    let mut updated: usize = 0;
+    let mut invalid: usize = 0;
+    let mut attached: usize = 0;
+
+    for (row, outcome) in parsed_rows.into_iter().zip(outcomes.into_iter()) {
+        let outcome = outcome.expect("import outcome must be set");
         match &outcome {
             CsvImportRowOutcome::Created { .. } => created += 1,
             CsvImportRowOutcome::Skipped { .. } => skipped += 1,
             CsvImportRowOutcome::Updated { .. } => updated += 1,
             CsvImportRowOutcome::Invalid { .. } => invalid += 1,
+            CsvImportRowOutcome::Attached { .. } => attached += 1,
         }
-
         rows.push(CsvImportRowResult {
-            row_index,
-            sku: sku.unwrap_or_default(),
-            description: description.unwrap_or_default(),
-            barcode: barcode.unwrap_or_default(),
+            row_index: row.row_index,
+            sku: row.sku.unwrap_or_default(),
+            description: row.description.unwrap_or_default(),
+            barcode: row.barcode.unwrap_or_default(),
             outcome,
         });
     }
@@ -1161,8 +1577,233 @@ pub async fn import_product_csv(
         skipped,
         updated,
         invalid,
+        attached,
         rows,
     })
+}
+
+fn blocked_barcode_outcomes(
+    plan: &RepeatedGroupPlan,
+    strategy: ConflictStrategy,
+    existing_barcode: &str,
+) -> Vec<CsvImportRowOutcome> {
+    let (reason, code) = match strategy {
+        ConflictStrategy::Skip | ConflictStrategy::Update => (
+            format!("Barcode '{}' belongs to another product", existing_barcode),
+            REASON_CODE_BARCODE_BELONGS_TO_OTHER_PRODUCT,
+        ),
+        ConflictStrategy::Review => (
+            "Barcode conflict requires manual resolution".to_string(),
+            REASON_CODE_BARCODE_CONFLICT_MANUAL,
+        ),
+    };
+    plan.row_indices
+        .iter()
+        .map(|_| CsvImportRowOutcome::Skipped {
+            reason: reason.clone(),
+            reason_code: Some(code.to_string()),
+        })
+        .collect()
+}
+
+/// Commits one compatible repeated-SKU plan atomically per product
+/// operation: create one product with all codes, attach missing codes to an
+/// existing active product without touching its primary/metadata, or skip the
+/// whole group when another product owns a barcode.
+async fn import_repeated_group(
+    pool: &DbPool,
+    rows: &[ParsedCsvRow],
+    plan: &RepeatedGroupPlan,
+    strategy: ConflictStrategy,
+) -> Result<Vec<CsvImportRowOutcome>, AppError> {
+    use crate::db::repositories::products as products_repo;
+    use crate::dto::products::ProductCreate;
+
+    match &plan.kind {
+        RepeatedGroupKind::BlockedBarcode {
+            existing_barcode, ..
+        } => Ok(blocked_barcode_outcomes(
+            plan,
+            strategy,
+            existing_barcode,
+        )),
+        RepeatedGroupKind::CreateProduct => {
+            // Re-check ownership at commit time so a barcode claimed by an
+            // earlier row/group in this same file still blocks this group
+            // instead of being silently dropped by the atomic barcode helper.
+            for &idx in &plan.row_indices {
+                for code in row_barcode_values(&rows[idx]) {
+                    if let Some((_owner_id, owner_barcode)) =
+                        products_repo::find_non_retired_barcode_owner(pool, &code).await?
+                    {
+                        return Ok(blocked_barcode_outcomes(plan, strategy, &owner_barcode));
+                    }
+                }
+            }
+
+            let mut barcode_set: Vec<(String, bool)> = Vec::new();
+            let mut seen_codes: HashSet<String> = HashSet::new();
+            let mut row_new_codes: Vec<Vec<String>> =
+                Vec::with_capacity(plan.row_indices.len());
+            for (position, &idx) in plan.row_indices.iter().enumerate() {
+                let row = &rows[idx];
+                let mut new_codes = Vec::new();
+                if let Some(barcode) = row.barcode.as_deref() {
+                    if !seen_codes.contains(barcode) {
+                        let is_primary = position == 0;
+                        barcode_set.push((barcode.to_string(), is_primary));
+                        seen_codes.insert(barcode.to_string());
+                        new_codes.push(barcode.to_string());
+                    }
+                }
+                for barcode in &row.additional_barcodes {
+                    if !seen_codes.contains(barcode) {
+                        barcode_set.push((barcode.clone(), false));
+                        seen_codes.insert(barcode.clone());
+                        new_codes.push(barcode.clone());
+                    }
+                }
+                row_new_codes.push(new_codes);
+            }
+
+            let create_input = ProductCreate {
+                sku: plan.sku.clone(),
+                description: plan.metadata.description.clone(),
+                category_ids: plan.metadata.category_id.clone().map(|id| vec![id]),
+                default_unit: plan.metadata.default_unit.clone(),
+                default_unit_id: None,
+                default_alert_days_before: plan.metadata.default_alert_days_before,
+                notes: plan.metadata.notes.clone(),
+            };
+            let product = match products_repo::insert_product_with_barcodes(
+                pool,
+                &create_input,
+                None,
+                None,
+                &barcode_set,
+            )
+            .await
+            {
+                Ok(product) => product,
+                Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
+                    let outcome = duplicate_outcome_from_create(&*db_err, &plan.sku, strategy);
+                    return Ok(plan
+                        .row_indices
+                        .iter()
+                        .map(|_| outcome.clone())
+                        .collect());
+                }
+                Err(err) => return Err(AppError::from(err)),
+            };
+
+            Ok(plan
+                .row_indices
+                .iter()
+                .enumerate()
+                .map(|(position, _)| {
+                    if position == 0 {
+                        CsvImportRowOutcome::Created {
+                            product_id: product.id.clone(),
+                            sku: plan.sku.clone(),
+                        }
+                    } else if !row_new_codes[position].is_empty() {
+                        CsvImportRowOutcome::Attached {
+                            product_id: product.id.clone(),
+                            sku: plan.sku.clone(),
+                        }
+                    } else {
+                        CsvImportRowOutcome::Skipped {
+                            reason: format!(
+                                "Barcode already attached to SKU '{}'",
+                                plan.sku
+                            ),
+                            reason_code: Some(REASON_CODE_BARCODE_ALREADY_ATTACHED.to_string()),
+                        }
+                    }
+                })
+                .collect())
+        }
+        RepeatedGroupKind::AttachExisting {
+            product_id,
+            existing_codes,
+        } => {
+            if strategy == ConflictStrategy::Review {
+                return Ok(plan
+                    .row_indices
+                    .iter()
+                    .map(|_| CsvImportRowOutcome::Skipped {
+                        reason: "SKU conflict requires manual resolution".to_string(),
+                        reason_code: Some(REASON_CODE_SKU_CONFLICT_MANUAL.to_string()),
+                    })
+                    .collect());
+            }
+
+            for &idx in &plan.row_indices {
+                for code in row_barcode_values(&rows[idx]) {
+                    if existing_codes.contains(&code) {
+                        continue;
+                    }
+                    if let Some((owner_id, owner_barcode)) =
+                        products_repo::find_non_retired_barcode_owner(pool, &code).await?
+                    {
+                        if owner_id != *product_id {
+                            return Ok(blocked_barcode_outcomes(
+                                plan,
+                                strategy,
+                                &owner_barcode,
+                            ));
+                        }
+                    }
+                }
+            }
+
+            let mut seen_codes = existing_codes.clone();
+            let mut row_has_new: Vec<bool> = Vec::with_capacity(plan.row_indices.len());
+            let mut barcodes_to_attach: Vec<(String, bool)> = Vec::new();
+            for &idx in &plan.row_indices {
+                let row = &rows[idx];
+                let mut row_new = false;
+                for code in row_barcode_values(row) {
+                    if !seen_codes.contains(&code) {
+                        barcodes_to_attach.push((code.clone(), false));
+                        seen_codes.insert(code);
+                        row_new = true;
+                    }
+                }
+                row_has_new.push(row_new);
+            }
+            if !barcodes_to_attach.is_empty() {
+                products_repo::insert_barcodes_for_product(
+                    pool,
+                    product_id,
+                    &barcodes_to_attach,
+                )
+                .await?;
+            }
+
+            Ok(plan
+                .row_indices
+                .iter()
+                .enumerate()
+                .map(|(position, _)| {
+                    if row_has_new[position] {
+                        CsvImportRowOutcome::Attached {
+                            product_id: product_id.clone(),
+                            sku: plan.sku.clone(),
+                        }
+                    } else {
+                        CsvImportRowOutcome::Skipped {
+                            reason: format!(
+                                "Barcode already attached to SKU '{}'",
+                                plan.sku
+                            ),
+                            reason_code: Some(REASON_CODE_BARCODE_ALREADY_ATTACHED.to_string()),
+                        }
+                    }
+                })
+                .collect())
+        }
+    }
 }
 
 /// Imports a single CSV row. Returns the outcome and count deltas.
@@ -4391,6 +5032,1238 @@ mod tests {
         ];
         expected_plain_codes.sort();
         assert_eq!(plain_codes, expected_plain_codes);
+        Ok(())
+    }
+
+    // ------------------------------------------------------------
+    // Repeated SKU rows with distinct UPC values (CSV correction)
+    // ------------------------------------------------------------
+
+    /// RED: a `upc,sku,description` file that repeats a new SKU for each UPC
+    /// must preview as one create plus one attach and commit one product whose
+    /// primary and secondary UPCs both resolve to that SKU.
+    #[tokio::test]
+    async fn csv_repeated_sku_new_product_creates_once_with_all_upcs(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let pool = fresh_test_pool().await?;
+        let content = "upc,sku,description\n\
+                       7501111111111,REP-NEW,Repeated product\n\
+                       0002222222222,REP-NEW,Repeated product\n";
+
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+
+        assert_eq!(preview.total_rows, 2);
+        assert_eq!(preview.valid_rows, 2);
+        assert_eq!(preview.invalid_rows, 0);
+        assert_eq!(preview.duplicate_sku_count, 0);
+        assert_eq!(preview.duplicate_barcode_count, 0);
+        let preview_json = serde_json::to_value(&preview)?;
+        assert_eq!(preview_json["create_product_count"], 1);
+        assert_eq!(preview_json["attach_barcode_count"], 1);
+        assert_eq!(preview_json["already_attached_count"], 0);
+        assert_eq!(
+            serde_json::to_value(&preview.rows[0].status)?["kind"],
+            "ok"
+        );
+        let second_status = serde_json::to_value(&preview.rows[1].status)?;
+        assert_eq!(second_status["kind"], "attach_barcode");
+        assert_eq!(second_status["existing_sku"], "REP-NEW");
+        assert!(second_status["existing_product_id"].is_null());
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+
+        let import_json = serde_json::to_value(&imported)?;
+        assert_eq!(import_json["created"], 1);
+        assert_eq!(import_json["attached"], 1);
+        assert_eq!(import_json["skipped"], 0);
+        assert_eq!(import_json["updated"], 0);
+        assert_eq!(import_json["invalid"], 0);
+        let first_outcome = serde_json::to_value(&imported.rows[0].outcome)?;
+        let second_outcome = serde_json::to_value(&imported.rows[1].outcome)?;
+        assert_eq!(first_outcome["action"], "created");
+        assert_eq!(second_outcome["action"], "attached");
+        let product_id = first_outcome["product_id"]
+            .as_str()
+            .expect("created product id")
+            .to_string();
+        assert_eq!(second_outcome["product_id"], product_id);
+        assert_eq!(second_outcome["sku"], "REP-NEW");
+
+        let detail = products_service::get_product(&pool, product_id.clone()).await?;
+        assert_eq!(detail.product.sku, "REP-NEW");
+        assert_eq!(detail.product.description, "Repeated product");
+        assert_eq!(detail.barcodes.len(), 2);
+        let primary: Vec<_> = detail.barcodes.iter().filter(|b| b.is_primary).collect();
+        assert_eq!(primary.len(), 1);
+        assert_eq!(primary[0].barcode, "7501111111111");
+        assert!(detail
+            .barcodes
+            .iter()
+            .any(|b| b.barcode == "0002222222222" && !b.is_primary));
+
+        for code in ["7501111111111", "0002222222222", "REP-NEW"] {
+            match products_service::find_product_by_scan(&pool, code).await? {
+                ScanSearchResult::Found { product, .. } => {
+                    assert_eq!(product.id, product_id, "scan {code}");
+                    assert_eq!(product.sku, "REP-NEW", "scan {code}");
+                }
+                other => panic!("expected scan {code} to resolve, got {other:?}"),
+            }
+        }
+        assert!(matches!(
+            products_service::find_product_by_scan(&pool, "2222222222").await?,
+            ScanSearchResult::NotFound { .. }
+        ));
+
+        let dir = tempdir()?;
+        let export_path = dir.path().join("products.csv");
+        let exported = export_products_csv(&pool, &export_path).await?;
+        assert_eq!(exported.rows_written, 1);
+        let exported_csv = std::fs::read_to_string(&export_path)?;
+        let mut reader = csv::Reader::from_reader(exported_csv.as_bytes());
+        let headers = reader.headers()?.clone();
+        let records: Vec<csv::StringRecord> =
+            reader.records().collect::<Result<_, _>>()?;
+        assert_eq!(records.len(), 1);
+        let cell = |name: &str| -> &str {
+            let idx = headers
+                .iter()
+                .position(|h| h == name)
+                .expect("export header");
+            records[0].get(idx).unwrap_or("")
+        };
+        assert_eq!(cell("sku"), "REP-NEW");
+        assert_eq!(cell("primary_barcode"), "7501111111111");
+        assert!(cell("additional_barcodes").contains("0002222222222"));
+        Ok(())
+    }
+
+    /// RED: a repeated SKU whose active product already exists must preview as
+    /// actionable attach rows and, under ordinary Skip confirmation, append
+    /// the new UPCs without editing metadata or replacing the primary code.
+    /// Re-importing the same file is idempotent.
+    #[tokio::test]
+    async fn csv_repeated_sku_existing_active_appends_upcs_preserving_primary_and_metadata(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let pool = fresh_test_pool().await?;
+        let existing = products_service::create_product(
+            &pool,
+            ProductCreate {
+                sku: "REP-EXIST".into(),
+                description: "Repeated existing".into(),
+                category_ids: None,
+                default_unit: Some("units".into()),
+                default_unit_id: None,
+                default_alert_days_before: 30,
+                notes: Some("keep note".into()),
+            },
+        )
+        .await?;
+        products_service::add_barcode(
+            &pool,
+            ProductBarcodeCreate {
+                product_id: existing.id.clone(),
+                barcode: "7503333333333".into(),
+                barcode_type: None,
+                is_primary: true,
+            },
+        )
+        .await?;
+        let before = products_service::get_product(&pool, existing.id.clone()).await?;
+        let content = "upc,sku,description,unit,notes\n\
+                       0004444444444,REP-EXIST,Repeated existing,units,keep note\n\
+                       7505555555555,REP-EXIST,Repeated existing,units,keep note\n";
+
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(preview.total_rows, 2);
+        assert_eq!(preview.valid_rows, 2);
+        assert_eq!(preview.invalid_rows, 0);
+        assert_eq!(preview.duplicate_sku_count, 0);
+        assert_eq!(preview.duplicate_barcode_count, 0);
+        let preview_json = serde_json::to_value(&preview)?;
+        assert_eq!(preview_json["create_product_count"], 0);
+        assert_eq!(preview_json["attach_barcode_count"], 2);
+        assert_eq!(preview_json["already_attached_count"], 0);
+        for row in &preview.rows {
+            let status = serde_json::to_value(&row.status)?;
+            assert_eq!(status["kind"], "attach_barcode");
+            assert_eq!(status["existing_product_id"], existing.id);
+            assert_eq!(status["existing_sku"], "REP-EXIST");
+        }
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        let import_json = serde_json::to_value(&imported)?;
+        assert_eq!(import_json["created"], 0);
+        assert_eq!(import_json["attached"], 2);
+        assert_eq!(import_json["skipped"], 0);
+        assert_eq!(import_json["updated"], 0);
+        assert_eq!(import_json["invalid"], 0);
+        for row in &imported.rows {
+            let outcome = serde_json::to_value(&row.outcome)?;
+            assert_eq!(outcome["action"], "attached");
+            assert_eq!(outcome["product_id"], existing.id);
+            assert_eq!(outcome["sku"], "REP-EXIST");
+        }
+
+        let after = products_service::get_product(&pool, existing.id.clone()).await?;
+        assert_eq!(after.product.description, before.product.description);
+        assert_eq!(after.product.notes, before.product.notes);
+        assert_eq!(after.product.default_unit, before.product.default_unit);
+        assert_eq!(after.product.default_unit_id, before.product.default_unit_id);
+        assert_eq!(
+            after.product.default_alert_days_before,
+            before.product.default_alert_days_before
+        );
+        assert_eq!(after.product.updated_at, before.product.updated_at);
+        assert_eq!(after.barcodes.len(), 3);
+        let primaries: Vec<_> = after.barcodes.iter().filter(|b| b.is_primary).collect();
+        assert_eq!(primaries.len(), 1);
+        assert_eq!(primaries[0].barcode, "7503333333333");
+        for code in ["7503333333333", "0004444444444", "7505555555555"] {
+            match products_service::find_product_by_scan(&pool, code).await? {
+                ScanSearchResult::Found { product, .. } => {
+                    assert_eq!(product.sku, "REP-EXIST", "scan {code}")
+                }
+                other => panic!("expected scan {code}, got {other:?}"),
+            }
+        }
+        assert!(matches!(
+            products_service::find_product_by_scan(&pool, "4444444444").await?,
+            ScanSearchResult::NotFound { .. }
+        ));
+
+        // Re-importing the same group is a no-op and reports no new attaches.
+        let replay_preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(replay_preview.valid_rows, 2);
+        assert_eq!(replay_preview.duplicate_sku_count, 0);
+        let replay_json = serde_json::to_value(&replay_preview)?;
+        assert_eq!(replay_json["create_product_count"], 0);
+        assert_eq!(replay_json["attach_barcode_count"], 0);
+        assert_eq!(replay_json["already_attached_count"], 2);
+        for row in &replay_preview.rows {
+            let status = serde_json::to_value(&row.status)?;
+            assert_eq!(status["kind"], "barcode_already_attached");
+            assert_eq!(status["existing_product_id"], existing.id);
+        }
+        let replay_import = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: replay_preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        let replay_import_json = serde_json::to_value(&replay_import)?;
+        assert_eq!(replay_import_json["created"], 0);
+        assert_eq!(replay_import_json["attached"], 0);
+        assert_eq!(replay_import_json["skipped"], 2);
+        let replayed = products_service::get_product(&pool, existing.id.clone()).await?;
+        assert_eq!(replayed.barcodes.len(), 3);
+        assert_eq!(replayed.product.updated_at, before.product.updated_at);
+        Ok(())
+    }
+
+    /// Reject counterexample: repeated SKU rows with mixed metadata are not a
+    /// compatible group and preserve existing row-by-row outcomes.
+    #[tokio::test]
+    async fn csv_repeated_sku_mixed_metadata_preserves_single_row_conflict_semantics(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        // New SKU with different descriptions: first creates, second keeps
+        // the legacy Skip duplicate-SKU outcome and its UPC is not attached.
+        let new_pool = fresh_test_pool().await?;
+        let content = "upc,sku,description\n\
+                       7500101010101,MIX-NEW,First description\n\
+                       0000202020202,MIX-NEW,Second description\n";
+        let preview = preview_product_csv(
+            &new_pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(preview.total_rows, 2);
+        assert_eq!(preview.valid_rows, 2);
+        assert!(preview
+            .rows
+            .iter()
+            .all(|r| matches!(r.status, CsvPreviewRowStatus::Ok)));
+        let imported = import_product_csv(
+            &new_pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(imported.created, 1);
+        assert_eq!(imported.skipped, 1);
+        let product_id = match &imported.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, .. } => product_id.clone(),
+            other => panic!("expected Created, got {other:?}"),
+        };
+        let detail = products_service::get_product(&new_pool, product_id).await?;
+        assert_eq!(detail.product.description, "First description");
+        assert_eq!(detail.barcodes.len(), 1);
+        assert_eq!(detail.barcodes[0].barcode, "7500101010101");
+        assert!(matches!(
+            products_service::find_product_by_scan(&new_pool, "0000202020202").await?,
+            ScanSearchResult::NotFound { .. }
+        ));
+
+        // Existing active SKU whose stored metadata differs from an otherwise
+        // compatible repeated group: auto-attach must not bypass the conflict.
+        let pool = fresh_test_pool().await?;
+        let existing = products_service::create_product(
+            &pool,
+            ProductCreate {
+                sku: "MIX-EXIST".into(),
+                description: "Stored description".into(),
+                category_ids: None,
+                default_unit: None,
+                default_unit_id: None,
+                default_alert_days_before: 30,
+                notes: None,
+            },
+        )
+        .await?;
+        products_service::add_barcode(
+            &pool,
+            ProductBarcodeCreate {
+                product_id: existing.id.clone(),
+                barcode: "7504444444444".into(),
+                barcode_type: None,
+                is_primary: true,
+            },
+        )
+        .await?;
+        let before = products_service::get_product(&pool, existing.id.clone()).await?;
+        let conflict_content = "upc,sku,description\n\
+                                7505555555555,MIX-EXIST,Different description\n\
+                                0006666666666,MIX-EXIST,Different description\n";
+        let conflict_preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: conflict_content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(conflict_preview.valid_rows, 0);
+        assert_eq!(conflict_preview.duplicate_sku_count, 2);
+        assert!(conflict_preview
+            .rows
+            .iter()
+            .all(|r| matches!(r.status, CsvPreviewRowStatus::DuplicateSku { .. })));
+        let conflict_import = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: conflict_content.to_string(),
+                mapping: conflict_preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(conflict_import.created, 0);
+        assert_eq!(conflict_import.skipped, 2);
+        let after = products_service::get_product(&pool, existing.id.clone()).await?;
+        assert_eq!(after.product.description, before.product.description);
+        assert_eq!(after.product.updated_at, before.product.updated_at);
+        assert_eq!(after.barcodes.len(), 1);
+        assert_eq!(after.barcodes[0].barcode, "7504444444444");
+        assert!(matches!(
+            products_service::find_product_by_scan(&pool, "0006666666666").await?,
+            ScanSearchResult::NotFound { .. }
+        ));
+        Ok(())
+    }
+
+    /// Reject counterexample: a code owned by another active/archived product
+    /// blocks the whole repeated group without creating or mutating either
+    /// product, leaving the owner's barcode intact.
+    #[tokio::test]
+    async fn csv_repeated_sku_other_owner_blocks_group_without_changes(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        for existing_target in [false, true] {
+            let pool = fresh_test_pool().await?;
+            let owner = products_service::create_product(
+                &pool,
+                ProductCreate {
+                    sku: "REP-OWNER".into(),
+                    description: "Other owner".into(),
+                    category_ids: None,
+                    default_unit: None,
+                    default_unit_id: None,
+                    default_alert_days_before: 30,
+                    notes: None,
+                },
+            )
+            .await?;
+            products_service::add_barcode(
+                &pool,
+                ProductBarcodeCreate {
+                    product_id: owner.id.clone(),
+                    barcode: "7506666666666".into(),
+                    barcode_type: None,
+                    is_primary: true,
+                },
+            )
+            .await?;
+
+            let (sku, description) = if existing_target {
+                let target = products_service::create_product(
+                    &pool,
+                    ProductCreate {
+                        sku: "REP-TARGET".into(),
+                        description: "Existing target".into(),
+                        category_ids: None,
+                        default_unit: None,
+                        default_unit_id: None,
+                        default_alert_days_before: 30,
+                        notes: None,
+                    },
+                )
+                .await?;
+                products_service::add_barcode(
+                    &pool,
+                    ProductBarcodeCreate {
+                        product_id: target.id.clone(),
+                        barcode: "7508888888888".into(),
+                        barcode_type: None,
+                        is_primary: true,
+                    },
+                )
+                .await?;
+                ("REP-TARGET", "Existing target")
+            } else {
+                ("REP-CONFLICT", "Conflicting product")
+            };
+            let content = format!(
+                "upc,sku,description\n\
+                 7506666666666,{sku},{description}\n\
+                 0007777777777,{sku},{description}\n"
+            );
+            let preview = preview_product_csv(
+                &pool,
+                CsvPreviewInput {
+                    content: content.clone(),
+                    mapping: None,
+                },
+            )
+            .await?;
+            assert_eq!(preview.valid_rows, 0, "existing_target={existing_target}");
+            assert_eq!(
+                preview.duplicate_barcode_count, 2,
+                "existing_target={existing_target}"
+            );
+            let preview_json = serde_json::to_value(&preview)?;
+            assert_eq!(preview_json["create_product_count"], 0);
+            assert_eq!(preview_json["attach_barcode_count"], 0);
+            for row in &preview.rows {
+                let status = serde_json::to_value(&row.status)?;
+                assert_eq!(status["kind"], "duplicate_barcode");
+                assert_eq!(status["existing_product_id"], owner.id);
+                assert_eq!(status["existing_barcode"], "7506666666666");
+            }
+
+            let imported = import_product_csv(
+                &pool,
+                CsvImportInput {
+                    content: content.clone(),
+                    mapping: preview.mapping_used.clone(),
+                    strategy: ConflictStrategy::Skip,
+                },
+            )
+            .await?;
+            assert_eq!(imported.created, 0, "existing_target={existing_target}");
+            assert_eq!(imported.skipped, 2, "existing_target={existing_target}");
+            let import_json = serde_json::to_value(&imported)?;
+            assert_eq!(import_json["attached"], 0);
+            for row in &imported.rows {
+                let outcome = serde_json::to_value(&row.outcome)?;
+                assert_eq!(outcome["action"], "skipped");
+                assert_eq!(
+                    outcome["reason_code"],
+                    REASON_CODE_BARCODE_BELONGS_TO_OTHER_PRODUCT
+                );
+            }
+
+            let owner_codes = products_service::list_barcodes(&pool, owner.id.clone()).await?;
+            assert_eq!(owner_codes.len(), 1);
+            assert_eq!(owner_codes[0].barcode, "7506666666666");
+            match products_service::find_product_by_scan(&pool, "7506666666666").await? {
+                ScanSearchResult::Found { product, .. } => {
+                    assert_eq!(product.sku, "REP-OWNER")
+                }
+                other => panic!("owner scan must remain, got {other:?}"),
+            }
+            assert!(matches!(
+                products_service::find_product_by_scan(&pool, "0007777777777").await?,
+                ScanSearchResult::NotFound { .. }
+            ));
+            if existing_target {
+                let target = crate::db::repositories::products::find_by_sku_exact(
+                    &pool,
+                    "REP-TARGET",
+                )
+                .await?
+                .expect("existing target");
+                let target_codes = products_service::list_barcodes(&pool, target.id).await?;
+                assert_eq!(target_codes.len(), 1);
+                assert_eq!(target_codes[0].barcode, "7508888888888");
+            } else {
+                assert!(matches!(
+                    products_service::find_product_by_scan(&pool, "REP-CONFLICT").await?,
+                    ScanSearchResult::NotFound { .. }
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Reject counterexample: an archived SKU owner is not auto-attached or
+    /// revived by a compatible repeated group.
+    #[tokio::test]
+    async fn csv_repeated_sku_archived_owner_is_not_revived(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let pool = fresh_test_pool().await?;
+        let archived = products_service::create_product(
+            &pool,
+            ProductCreate {
+                sku: "REP-ARCH".into(),
+                description: "Archived product".into(),
+                category_ids: None,
+                default_unit: None,
+                default_unit_id: None,
+                default_alert_days_before: 30,
+                notes: None,
+            },
+        )
+        .await?;
+        products_service::add_barcode(
+            &pool,
+            ProductBarcodeCreate {
+                product_id: archived.id.clone(),
+                barcode: "7508888000001".into(),
+                barcode_type: None,
+                is_primary: true,
+            },
+        )
+        .await?;
+        products_service::archive_product(&pool, archived.id.clone()).await?;
+        let before = products_service::get_product(&pool, archived.id.clone()).await?;
+        let content = "upc,sku,description\n\
+                       0008888000002,REP-ARCH,Archived product\n\
+                       0008888000003,REP-ARCH,Archived product\n";
+
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(preview.valid_rows, 0);
+        assert_eq!(preview.duplicate_sku_count, 2);
+        assert!(preview
+            .rows
+            .iter()
+            .all(|r| matches!(r.status, CsvPreviewRowStatus::DuplicateSku { .. })));
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(imported.created, 0);
+        assert_eq!(imported.skipped, 2);
+        assert_eq!(serde_json::to_value(&imported)?["attached"], 0);
+        let after = products_service::get_product(&pool, archived.id.clone()).await?;
+        assert_eq!(after.product.lifecycle, before.product.lifecycle);
+        assert_eq!(after.product.is_active, before.product.is_active);
+        assert_eq!(after.product.description, before.product.description);
+        assert_eq!(after.barcodes.len(), 1);
+        assert_eq!(after.barcodes[0].barcode, "7508888000001");
+        Ok(())
+    }
+
+    /// A compatible repeated group for a retired-only SKU still follows the
+    /// released-identifier contract: one fresh active product with all codes,
+    /// original retired owner untouched.
+    #[tokio::test]
+    async fn csv_repeated_sku_retired_owner_creates_one_fresh_product(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let pool = fresh_test_pool().await?;
+        let retired_id = seed_retired_product(
+            &pool,
+            "REP-RET",
+            "Retired predecessor",
+            Some("7509999999999"),
+            "Discontinued",
+        )
+        .await?;
+        let content = "upc,sku,description\n\
+                       7501010101010,REP-RET,Fresh successor\n\
+                       0002020202020,REP-RET,Fresh successor\n";
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(preview.valid_rows, 2);
+        assert_eq!(preview.duplicate_sku_count, 0);
+        let preview_json = serde_json::to_value(&preview)?;
+        assert_eq!(preview_json["create_product_count"], 1);
+        assert_eq!(preview_json["attach_barcode_count"], 1);
+        assert_eq!(
+            serde_json::to_value(&preview.rows[0].status)?["kind"],
+            "released_sku"
+        );
+        let second_status = serde_json::to_value(&preview.rows[1].status)?;
+        assert_eq!(second_status["kind"], "attach_barcode");
+        assert!(second_status["existing_product_id"].is_null());
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        let import_json = serde_json::to_value(&imported)?;
+        assert_eq!(import_json["created"], 1);
+        assert_eq!(import_json["attached"], 1);
+        assert_eq!(import_json["skipped"], 0);
+        let first_outcome = serde_json::to_value(&imported.rows[0].outcome)?;
+        assert_eq!(first_outcome["action"], "created");
+        let new_id = first_outcome["product_id"]
+            .as_str()
+            .expect("new product id")
+            .to_string();
+        assert_eq!(
+            serde_json::to_value(&imported.rows[1].outcome)?["product_id"],
+            new_id
+        );
+        let fresh = products_service::get_product(&pool, new_id).await?;
+        assert_eq!(fresh.product.lifecycle, Some(ProductLifecycle::Active));
+        assert_eq!(fresh.barcodes.len(), 2);
+        for code in ["7501010101010", "0002020202020"] {
+            match products_service::find_product_by_scan(&pool, code).await? {
+                ScanSearchResult::Found { product, .. } => assert_eq!(product.id, fresh.product.id),
+                other => panic!("expected fresh scan {code}, got {other:?}"),
+            }
+        }
+        let retired = products_service::get_product(&pool, retired_id).await?;
+        assert_eq!(retired.product.lifecycle, Some(ProductLifecycle::Retired));
+        assert_eq!(retired.barcodes.len(), 1);
+        assert_eq!(retired.barcodes[0].barcode, "7509999999999");
+        Ok(())
+    }
+
+    /// Explicit `additional_barcodes: null` ("Not mapped") still opts out of
+    /// the optional list column while repeated SKU rows attach their mapped
+    /// UPC column and already-attached codes are idempotent no-ops.
+    #[tokio::test]
+    async fn csv_repeated_sku_respects_explicit_null_additional_mapping(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let pool = fresh_test_pool().await?;
+        let existing = products_service::create_product(
+            &pool,
+            ProductCreate {
+                sku: "REP-OPT".into(),
+                description: "Optional product".into(),
+                category_ids: None,
+                default_unit: None,
+                default_unit_id: None,
+                default_alert_days_before: 30,
+                notes: None,
+            },
+        )
+        .await?;
+        products_service::add_barcode(
+            &pool,
+            ProductBarcodeCreate {
+                product_id: existing.id.clone(),
+                barcode: "7501212121212".into(),
+                barcode_type: None,
+                is_primary: true,
+            },
+        )
+        .await?;
+        let content = "upc,sku,description,additional_barcodes\n\
+                       7501212121212,REP-OPT,Optional product,9990000000001\n\
+                       0002323232323,REP-OPT,Optional product,9990000000002\n";
+        let mapping: CsvColumnMapping = serde_json::from_value(serde_json::json!({
+            "sku": 1,
+            "description": 2,
+            "barcode": 0,
+            "additional_barcodes": null
+        }))?;
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: Some(mapping.clone()),
+            },
+        )
+        .await?;
+        assert_eq!(preview.valid_rows, 2);
+        assert_eq!(preview.duplicate_sku_count, 0);
+        assert_eq!(preview.duplicate_barcode_count, 0);
+        assert_eq!(
+            serde_json::to_value(&preview.mapping_used)?["additional_barcodes"],
+            serde_json::Value::Null
+        );
+        for row in &preview.rows {
+            assert!(row.additional_barcodes.is_empty());
+        }
+        let preview_json = serde_json::to_value(&preview)?;
+        assert_eq!(preview_json["create_product_count"], 0);
+        assert_eq!(preview_json["attach_barcode_count"], 1);
+        assert_eq!(preview_json["already_attached_count"], 1);
+        assert_eq!(
+            serde_json::to_value(&preview.rows[0].status)?["kind"],
+            "barcode_already_attached"
+        );
+        assert_eq!(
+            serde_json::to_value(&preview.rows[1].status)?["kind"],
+            "attach_barcode"
+        );
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping,
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        let import_json = serde_json::to_value(&imported)?;
+        assert_eq!(import_json["created"], 0);
+        assert_eq!(import_json["attached"], 1);
+        assert_eq!(import_json["skipped"], 1);
+        assert_eq!(
+            serde_json::to_value(&imported.rows[0].outcome)?["reason_code"],
+            "barcode_already_attached"
+        );
+        assert_eq!(
+            serde_json::to_value(&imported.rows[1].outcome)?["action"],
+            "attached"
+        );
+        let detail = products_service::get_product(&pool, existing.id.clone()).await?;
+        let codes: Vec<&str> = detail.barcodes.iter().map(|b| b.barcode.as_str()).collect();
+        assert!(codes.contains(&"7501212121212"));
+        assert!(codes.contains(&"0002323232323"));
+        assert!(!codes.contains(&"9990000000001"));
+        assert!(!codes.contains(&"9990000000002"));
+        for unmapped in ["9990000000001", "9990000000002"] {
+            assert!(matches!(
+                products_service::find_product_by_scan(&pool, unmapped).await?,
+                ScanSearchResult::NotFound { .. }
+            ));
+        }
+        Ok(())
+    }
+
+    /// Barcode uniqueness counterexample: two compatible repeated groups in the
+    /// same file sharing a UPC cannot both claim it; the later group is blocked
+    /// without a partial product or silently dropped barcode.
+    #[tokio::test]
+    async fn csv_repeated_sku_cross_group_shared_barcode_blocks_later_group(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let pool = fresh_test_pool().await?;
+        let content = "upc,sku,description\n\
+                       7509090909091,UNIQ-A,First repeated\n\
+                       0009090909092,UNIQ-A,First repeated\n\
+                       0009090909092,UNIQ-B,Second repeated\n\
+                       0009090909093,UNIQ-B,Second repeated\n";
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        let import_json = serde_json::to_value(&imported)?;
+        assert_eq!(import_json["created"], 1);
+        assert_eq!(import_json["attached"], 1);
+        assert_eq!(import_json["skipped"], 2);
+        for row in &imported.rows {
+            let outcome = serde_json::to_value(&row.outcome)?;
+            if row.sku == "UNIQ-B" {
+                assert_eq!(outcome["action"], "skipped");
+                assert_eq!(
+                    outcome["reason_code"],
+                    REASON_CODE_BARCODE_BELONGS_TO_OTHER_PRODUCT
+                );
+            }
+        }
+        let first = match &imported.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, .. } => product_id.clone(),
+            other => panic!("expected first group Created, got {other:?}"),
+        };
+        let first_codes = products_service::list_barcodes(&pool, first).await?;
+        assert_eq!(first_codes.len(), 2);
+        assert!(matches!(
+            products_service::find_product_by_scan(&pool, "UNIQ-B").await?,
+            ScanSearchResult::NotFound { .. }
+        ));
+        assert!(matches!(
+            products_service::find_product_by_scan(&pool, "0009090909093").await?,
+            ScanSearchResult::NotFound { .. }
+        ));
+        Ok(())
+    }
+
+    /// Invalid repeated-group row stays visible as Invalid and never blocks or
+    /// hides the compatible valid rows of the same SKU.
+    #[tokio::test]
+    async fn csv_repeated_sku_invalid_row_is_not_hidden(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let pool = fresh_test_pool().await?;
+        let too_long = "x".repeat(65);
+        let content = format!(
+            "upc,sku,description\n\
+             7507070707071,INVALID-GRP,Repeated valid\n\
+             {too_long},INVALID-GRP,Repeated valid\n\
+             0007070707072,INVALID-GRP,Repeated valid\n"
+        );
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.clone(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(preview.total_rows, 3);
+        assert_eq!(preview.valid_rows, 2);
+        assert_eq!(preview.invalid_rows, 1);
+        assert!(matches!(preview.rows[1].status, CsvPreviewRowStatus::Invalid { .. }));
+        assert_eq!(
+            serde_json::to_value(&preview.rows[1].status)?["kind"],
+            "invalid"
+        );
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content,
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(imported.created, 1);
+        assert_eq!(imported.attached, 1);
+        assert_eq!(imported.invalid, 1);
+        assert!(matches!(
+            imported.rows[1].outcome,
+            CsvImportRowOutcome::Invalid { .. }
+        ));
+        let product = products_service::get_product(
+            &pool,
+            match &imported.rows[0].outcome {
+                CsvImportRowOutcome::Created { product_id, .. } => product_id.clone(),
+                other => panic!("expected Created, got {other:?}"),
+            },
+        )
+        .await?;
+        assert_eq!(product.barcodes.len(), 2);
+        Ok(())
+    }
+
+    /// RED: the ordinary `upc,sku,description` repeated layout targets an
+    /// existing active product by SKU even when that product carries locally
+    /// enriched catalog metadata (category, unit, notes, alert days) that the
+    /// CSV does not map. Absent file fields must not be compared to defaults or
+    /// overwritten; missing distinct primary UPCs attach and re-import is a
+    /// no-op.
+    #[tokio::test]
+    async fn csv_repeated_sku_existing_active_with_local_metadata_attaches_by_sku(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let pool = fresh_test_pool().await?;
+        let category = products_service::create_category(
+            &pool,
+            crate::dto::products::CategoryCreate {
+                name: "Local category".into(),
+            },
+        )
+        .await?;
+        let existing = products_service::create_product(
+            &pool,
+            ProductCreate {
+                sku: "REP-LOCAL".into(),
+                description: "Local metadata product".into(),
+                category_ids: Some(vec![category.id.clone()]),
+                default_unit: Some("units".into()),
+                default_unit_id: None,
+                default_alert_days_before: 90,
+                notes: Some("Local note".into()),
+            },
+        )
+        .await?;
+        products_service::add_barcode(
+            &pool,
+            ProductBarcodeCreate {
+                product_id: existing.id.clone(),
+                barcode: "7501111111111".into(),
+                barcode_type: None,
+                is_primary: true,
+            },
+        )
+        .await?;
+        let before = products_service::get_product(&pool, existing.id.clone()).await?;
+        assert_eq!(before.product.notes.as_deref(), Some("Local note"));
+        assert_eq!(before.product.default_alert_days_before, 90);
+        assert_eq!(before.product.category_ids, vec![category.id.clone()]);
+        assert_eq!(before.product.default_unit.as_deref(), Some("units"));
+
+        let content = "upc,sku,description\n\
+                       0002222222222,REP-LOCAL,Local metadata product\n\
+                       7503333333333,REP-LOCAL,Local metadata product\n";
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(preview.total_rows, 2);
+        assert_eq!(preview.valid_rows, 2);
+        assert_eq!(preview.invalid_rows, 0);
+        assert_eq!(preview.duplicate_sku_count, 0);
+        assert_eq!(preview.duplicate_barcode_count, 0);
+        assert!(preview.mapping_used.notes.is_none());
+        assert!(preview.mapping_used.category.is_none());
+        assert!(preview.mapping_used.default_unit.is_none());
+        assert!(preview.mapping_used.default_alert_days_before.is_none());
+        assert!(preview
+            .mapping_used
+            .additional_barcodes
+            .flatten()
+            .is_none());
+        let preview_json = serde_json::to_value(&preview)?;
+        assert_eq!(preview_json["create_product_count"], 0);
+        assert_eq!(preview_json["attach_barcode_count"], 2);
+        assert_eq!(preview_json["already_attached_count"], 0);
+        for row in &preview.rows {
+            let status = serde_json::to_value(&row.status)?;
+            assert_eq!(status["kind"], "attach_barcode");
+            assert_eq!(status["existing_product_id"], existing.id);
+            assert_eq!(status["existing_sku"], "REP-LOCAL");
+        }
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        let import_json = serde_json::to_value(&imported)?;
+        assert_eq!(import_json["created"], 0);
+        assert_eq!(import_json["attached"], 2);
+        assert_eq!(import_json["skipped"], 0);
+        assert_eq!(import_json["updated"], 0);
+        assert_eq!(import_json["invalid"], 0);
+        for row in &imported.rows {
+            let outcome = serde_json::to_value(&row.outcome)?;
+            assert_eq!(outcome["action"], "attached");
+            assert_eq!(outcome["product_id"], existing.id);
+            assert_eq!(outcome["sku"], "REP-LOCAL");
+        }
+
+        let after = products_service::get_product(&pool, existing.id.clone()).await?;
+        assert_eq!(after.product.description, before.product.description);
+        assert_eq!(after.product.notes, before.product.notes);
+        assert_eq!(after.product.default_unit, before.product.default_unit);
+        assert_eq!(after.product.default_unit_id, before.product.default_unit_id);
+        assert_eq!(after.product.unit_type, before.product.unit_type);
+        assert_eq!(
+            after.product.default_alert_days_before,
+            before.product.default_alert_days_before
+        );
+        assert_eq!(after.product.category_ids, before.product.category_ids);
+        assert_eq!(after.product.updated_at, before.product.updated_at);
+        assert_eq!(after.barcodes.len(), 3);
+        let primaries: Vec<_> = after.barcodes.iter().filter(|b| b.is_primary).collect();
+        assert_eq!(primaries.len(), 1);
+        assert_eq!(primaries[0].barcode, "7501111111111");
+        for code in ["7501111111111", "0002222222222", "7503333333333"] {
+            match products_service::find_product_by_scan(&pool, code).await? {
+                ScanSearchResult::Found { product, .. } => {
+                    assert_eq!(product.id, existing.id, "scan {code}")
+                }
+                other => panic!("expected scan {code}, got {other:?}"),
+            }
+        }
+        assert!(matches!(
+            products_service::find_product_by_scan(&pool, "2222222222").await?,
+            ScanSearchResult::NotFound { .. }
+        ));
+
+        // Re-import is idempotent: all codes now already attached, no dupes.
+        let replay_preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(replay_preview.valid_rows, 2);
+        assert_eq!(replay_preview.duplicate_sku_count, 0);
+        let replay_json = serde_json::to_value(&replay_preview)?;
+        assert_eq!(replay_json["create_product_count"], 0);
+        assert_eq!(replay_json["attach_barcode_count"], 0);
+        assert_eq!(replay_json["already_attached_count"], 2);
+        for row in &replay_preview.rows {
+            assert_eq!(
+                serde_json::to_value(&row.status)?["kind"],
+                "barcode_already_attached"
+            );
+        }
+        let replay_import = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: replay_preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        let replay_import_json = serde_json::to_value(&replay_import)?;
+        assert_eq!(replay_import_json["created"], 0);
+        assert_eq!(replay_import_json["attached"], 0);
+        assert_eq!(replay_import_json["skipped"], 2);
+        let replayed = products_service::get_product(&pool, existing.id.clone()).await?;
+        assert_eq!(replayed.product.notes, before.product.notes);
+        assert_eq!(replayed.product.default_alert_days_before, 90);
+        assert_eq!(replayed.product.category_ids, before.product.category_ids);
+        assert_eq!(replayed.product.updated_at, before.product.updated_at);
+        assert_eq!(replayed.barcodes.len(), 3);
+        Ok(())
+    }
+
+    /// Narrow compatibility guard: repeated rows with the same regular UPC
+    /// column value do not qualify as a repeated-UPC group even when their
+    /// optional `additional_barcodes` lists differ; legacy row-by-row strategy
+    /// behavior is preserved.
+    #[tokio::test]
+    async fn csv_repeated_sku_same_primary_with_extra_list_stays_legacy(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let pool = fresh_test_pool().await?;
+        let content = "sku,description,upc,additional_barcodes\n\
+                       LEGACY-EXTRA,Legacy product,7501111111111,0002222222222\n\
+                       LEGACY-EXTRA,Legacy product,7501111111111,0003333333333\n";
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(preview.total_rows, 2);
+        assert_eq!(preview.valid_rows, 2);
+        assert_eq!(preview.duplicate_sku_count, 0);
+        assert_eq!(preview.duplicate_barcode_count, 0);
+        assert!(preview
+            .rows
+            .iter()
+            .all(|r| matches!(r.status, CsvPreviewRowStatus::Ok)));
+        let preview_json = serde_json::to_value(&preview)?;
+        assert_eq!(preview_json["create_product_count"], 1);
+        assert_eq!(preview_json["attach_barcode_count"], 0);
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(imported.created, 1);
+        assert_eq!(imported.skipped, 1);
+        assert_eq!(serde_json::to_value(&imported)?["attached"], 0);
+        let product_id = match &imported.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, .. } => product_id.clone(),
+            other => panic!("expected Created, got {other:?}"),
+        };
+        let barcodes = products_service::list_barcodes(&pool, product_id).await?;
+        let mut codes: Vec<&str> = barcodes.iter().map(|b| b.barcode.as_str()).collect();
+        codes.sort();
+        assert_eq!(codes, vec!["0002222222222", "7501111111111"]);
+        assert!(matches!(
+            products_service::find_product_by_scan(&pool, "0003333333333").await?,
+            ScanSearchResult::NotFound { .. }
+        ));
+        Ok(())
+    }
+
+    /// A qualifying repeated group (distinct regular mapped UPC values) still
+    /// honors auto-detected optional `additional_barcodes` lists for every row.
+    #[tokio::test]
+    async fn csv_repeated_sku_group_honors_mapped_additional_barcodes(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let pool = fresh_test_pool().await?;
+        let content = "upc,sku,description,additional_barcodes\n\
+                       7506000000001,REP-EXTRA,Repeated extras,0007000000001;7507000000002\n\
+                       0006000000002,REP-EXTRA,Repeated extras,0007000000003\n";
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(preview.total_rows, 2);
+        assert_eq!(preview.valid_rows, 2);
+        assert_eq!(preview.duplicate_sku_count, 0);
+        let preview_json = serde_json::to_value(&preview)?;
+        assert_eq!(preview_json["create_product_count"], 1);
+        assert_eq!(preview_json["attach_barcode_count"], 1);
+        assert_eq!(
+            serde_json::to_value(&preview.rows[0].status)?["kind"],
+            "ok"
+        );
+        assert_eq!(
+            serde_json::to_value(&preview.rows[1].status)?["kind"],
+            "attach_barcode"
+        );
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        let import_json = serde_json::to_value(&imported)?;
+        assert_eq!(import_json["created"], 1);
+        assert_eq!(import_json["attached"], 1);
+        assert_eq!(import_json["skipped"], 0);
+        let product_id = match &imported.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, .. } => product_id.clone(),
+            other => panic!("expected Created, got {other:?}"),
+        };
+        let detail = products_service::get_product(&pool, product_id.clone()).await?;
+        let mut codes: Vec<&str> = detail.barcodes.iter().map(|b| b.barcode.as_str()).collect();
+        codes.sort();
+        assert_eq!(
+            codes,
+            vec![
+                "0006000000002",
+                "0007000000001",
+                "0007000000003",
+                "7506000000001",
+                "7507000000002",
+            ]
+        );
+        let primaries: Vec<_> = detail.barcodes.iter().filter(|b| b.is_primary).collect();
+        assert_eq!(primaries.len(), 1);
+        assert_eq!(primaries[0].barcode, "7506000000001");
+        for code in [
+            "7506000000001",
+            "0006000000002",
+            "0007000000001",
+            "0007000000003",
+            "7507000000002",
+        ] {
+            match products_service::find_product_by_scan(&pool, code).await? {
+                ScanSearchResult::Found { product, .. } => {
+                    assert_eq!(product.id, product_id, "scan {code}")
+                }
+                other => panic!("expected scan {code}, got {other:?}"),
+            }
+        }
         Ok(())
     }
 }

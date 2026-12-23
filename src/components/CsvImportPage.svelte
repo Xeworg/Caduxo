@@ -120,6 +120,7 @@
     requiredFieldSku: "required_field_sku",
     requiredFieldDescription: "required_field_description",
     skuAlreadyExists: "sku_already_exists",
+    barcodeAlreadyAttached: "barcode_already_attached",
     skuConflictManual: "sku_conflict_manual",
     barcodeBelongsToOtherProduct: "barcode_belongs_to_other_product",
     barcodeConflictManual: "barcode_conflict_manual",
@@ -150,6 +151,10 @@
         return $LL.csvImport.reasonCodes.skuAlreadyExists({
           sku: ctx.sku ?? "",
         });
+      case REASON_CODES.barcodeAlreadyAttached:
+        return $LL.csvImport.reasonCodes.barcodeAlreadyAttached({
+          sku: ctx.sku ?? "",
+        });
       case REASON_CODES.skuConflictManual:
         return $LL.csvImport.reasonCodes.skuConflictManual();
       case REASON_CODES.barcodeBelongsToOtherProduct:
@@ -177,6 +182,8 @@
     if (status.kind === "ok") return { label: $LL.csvImport.badge.ok(), cls: "badge-ok" };
     if (status.kind === "duplicate_sku") return { label: $LL.csvImport.badge.dupSku(), cls: "badge-warn" };
     if (status.kind === "duplicate_barcode") return { label: $LL.csvImport.badge.dupBarcode(), cls: "badge-warn" };
+    if (status.kind === "attach_barcode") return { label: $LL.csvImport.badge.attach(), cls: "badge-info" };
+    if (status.kind === "barcode_already_attached") return { label: $LL.csvImport.badge.alreadyAttached(), cls: "badge-ok" };
     if (status.kind === "missing_required") return { label: $LL.csvImport.badge.missing(), cls: "badge-error" };
     if (status.kind === "invalid") return { label: $LL.csvImport.badge.invalid(), cls: "badge-error" };
     if (status.kind === "unknown_unit") return { label: $LL.csvImport.badge.unknownUnit(), cls: "badge-warn" };
@@ -188,6 +195,7 @@
   function outcomeBadge(outcome: CsvImportRowOutcome): { label: string; cls: string } {
     if (outcome.action === "created") return { label: $LL.csvImport.actions.created(), cls: "badge-ok" };
     if (outcome.action === "updated") return { label: $LL.csvImport.actions.updated(), cls: "badge-info" };
+    if (outcome.action === "attached") return { label: $LL.csvImport.actions.attached(), cls: "badge-info" };
     if (outcome.action === "skipped") return { label: $LL.csvImport.actions.skipped(), cls: "badge-warn" };
     if (outcome.action === "invalid") return { label: $LL.csvImport.actions.invalid(), cls: "badge-error" };
     return { label: "?", cls: "badge-error" };
@@ -209,6 +217,7 @@
     }
     if (outcome.action === "created") return $LL.csvImport.actions.skuCreated({ sku: outcome.sku });
     if (outcome.action === "updated") return $LL.csvImport.actions.skuUpdated({ sku: outcome.sku });
+    if (outcome.action === "attached") return $LL.csvImport.actions.skuAttached({ sku: outcome.sku });
     return "";
   }
 
@@ -219,6 +228,14 @@
     }
     if (status.kind === "duplicate_barcode") {
       return $LL.csvImport.detailRow.barcodeBelongsToOther({ bc: status.existing_barcode });
+    }
+    if (status.kind === "attach_barcode") {
+      return status.existing_product_id
+        ? $LL.csvImport.detailRow.attachToExisting({ sku: status.existing_sku })
+        : $LL.csvImport.detailRow.attachToNew({ sku: status.existing_sku });
+    }
+    if (status.kind === "barcode_already_attached") {
+      return $LL.csvImport.detailRow.barcodeAlreadyAttached({ sku: status.existing_sku });
     }
     if (status.kind === "missing_required") {
       return $LL.csvImport.detailRow.missingField({ field: status.field });
@@ -270,10 +287,41 @@
           dupSku: stage.preview.duplicate_sku_count,
           dupBc: stage.preview.duplicate_barcode_count,
           missing: stage.preview.missing_required_count,
+          create: stage.preview.create_product_count ?? 0,
+          attach: stage.preview.attach_barcode_count ?? 0,
+          already: stage.preview.already_attached_count ?? 0,
           releasedSku: (stage.preview as { released_sku_count?: number }).released_sku_count ?? 0,
           releasedBc: (stage.preview as { released_barcode_count?: number }).released_barcode_count ?? 0,
         }
-      : { total: 0, valid: 0, dupSku: 0, dupBc: 0, missing: 0, releasedSku: 0, releasedBc: 0 };
+      : {
+          total: 0,
+          valid: 0,
+          dupSku: 0,
+          dupBc: 0,
+          missing: 0,
+          create: 0,
+          attach: 0,
+          already: 0,
+          releasedSku: 0,
+          releasedBc: 0,
+        };
+
+  function importButtonLabel(counts: { create: number; attach: number }): string {
+    if (counts.create > 0 && counts.attach > 0) {
+      return $LL.csvImport.importButtonMixed({
+        create: counts.create,
+        attach: counts.attach,
+      });
+    }
+    if (counts.attach > 0) {
+      return counts.attach === 1
+        ? $LL.csvImport.importButtonAttach({ n: counts.attach })
+        : $LL.csvImport.importButtonAttach_plural({ n: counts.attach });
+    }
+    return counts.create === 1
+      ? $LL.csvImport.importButtonCreate({ n: counts.create })
+      : $LL.csvImport.importButtonCreate_plural({ n: counts.create });
+  }
 </script>
 
 <!-- ── Stage: Select file (also visible behind the mapping dialog) ───────── -->
@@ -322,6 +370,8 @@
             <code>a\;b</code> &rarr; <code>[a;b]</code>,
             <code>a\\b</code> &rarr; <code>[a\b]</code>),
             <code>category</code>, <code>unit</code>, <code>alert_days_before</code>, <code>notes</code>
+            <br />
+            {$LL.csvImport.repeatSkuHint()}
           </span>
         </span>
       </div>
@@ -443,6 +493,20 @@
               <span>{$LL.csvImport.valid()}</span>
               <strong>{counts.valid}</strong>
             </li>
+            <li class="summary-info">
+              <span>{$LL.csvImport.productsToCreate()}</span>
+              <strong>{counts.create}</strong>
+            </li>
+            <li class="summary-info">
+              <span>{$LL.csvImport.barcodesToAttach()}</span>
+              <strong>{counts.attach}</strong>
+            </li>
+            {#if counts.already > 0}
+              <li class="summary-ok">
+                <span>{$LL.csvImport.alreadyAttached()}</span>
+                <strong>{counts.already}</strong>
+              </li>
+            {/if}
             {#if counts.dupSku > 0}
               <li class="summary-warn">
                 <span>{$LL.csvImport.duplicates.sku()}</span>
@@ -478,11 +542,11 @@
             <Button
               variant="primary"
               size="md"
-              disabled={importingCommit || counts.valid === 0}
+              disabled={importingCommit || counts.create + counts.attach === 0}
               loading={importingCommit}
               onclick={handleImport}
             >
-              {importingCommit ? $LL.csvImport.importing() : $LL.csvImport.importButton({ n: counts.valid })}
+              {importingCommit ? $LL.csvImport.importing() : importButtonLabel(counts)}
             </Button>
           </div>
         </section>
@@ -553,6 +617,12 @@
               <span>{$LL.csvImport.created()}</span>
               <strong>{result.created}</strong>
             </li>
+            {#if result.attached > 0}
+              <li class="summary-info">
+                <span>{$LL.csvImport.attached()}</span>
+                <strong>{result.attached}</strong>
+              </li>
+            {/if}
             {#if stage.strategy === "update" && result.updated > 0}
               <li class="summary-info">
                 <span>{$LL.csvImport.updated()}</span>

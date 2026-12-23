@@ -3339,6 +3339,52 @@ type RootTranslation = {
 		 */
 		importButton: RequiredParams<'n'>
 		/**
+		 * C​r​e​a​t​e​ ​{​n​}​ ​p​r​o​d​u​c​t
+		 * @param {unknown} n
+		 */
+		importButtonCreate: RequiredParams<'n'>
+		/**
+		 * C​r​e​a​t​e​ ​{​n​}​ ​p​r​o​d​u​c​t​s
+		 * @param {unknown} n
+		 */
+		importButtonCreate_plural: RequiredParams<'n'>
+		/**
+		 * A​t​t​a​c​h​ ​{​n​}​ ​b​a​r​c​o​d​e
+		 * @param {unknown} n
+		 */
+		importButtonAttach: RequiredParams<'n'>
+		/**
+		 * A​t​t​a​c​h​ ​{​n​}​ ​b​a​r​c​o​d​e​s
+		 * @param {unknown} n
+		 */
+		importButtonAttach_plural: RequiredParams<'n'>
+		/**
+		 * C​r​e​a​t​e​ ​{​c​r​e​a​t​e​}​ ​·​ ​a​t​t​a​c​h​ ​{​a​t​t​a​c​h​}
+		 * @param {unknown} attach
+		 * @param {unknown} create
+		 */
+		importButtonMixed: RequiredParams<'attach' | 'create'>
+		/**
+		 * P​r​o​d​u​c​t​s​ ​t​o​ ​c​r​e​a​t​e
+		 */
+		productsToCreate: string
+		/**
+		 * B​a​r​c​o​d​e​s​ ​t​o​ ​a​t​t​a​c​h
+		 */
+		barcodesToAttach: string
+		/**
+		 * A​l​r​e​a​d​y​ ​a​t​t​a​c​h​e​d
+		 */
+		alreadyAttached: string
+		/**
+		 * A​t​t​a​c​h​e​d
+		 */
+		attached: string
+		/**
+		 * R​e​p​e​a​t​ ​t​h​e​ ​s​a​m​e​ ​S​K​U​ ​o​n​ ​m​u​l​t​i​p​l​e​ ​r​o​w​s​ ​w​i​t​h​ ​d​i​f​f​e​r​e​n​t​ ​U​P​C​s​ ​t​o​ ​a​t​t​a​c​h​ ​t​h​e​m​ ​t​o​ ​o​n​e​ ​p​r​o​d​u​c​t​;​ ​n​o​ ​a​d​d​i​t​i​o​n​a​l​ ​c​o​l​u​m​n​ ​i​s​ ​n​e​e​d​e​d​.
+		 */
+		repeatSkuHint: string
+		/**
 		 * I​m​p​o​r​t​i​n​g​…
 		 */
 		importing: string
@@ -3421,6 +3467,14 @@ type RootTranslation = {
 			 * R​e​l​e​a​s​e​d​ ​b​a​r​c​o​d​e
 			 */
 			releasedBarcode: string
+			/**
+			 * A​t​t​a​c​h
+			 */
+			attach: string
+			/**
+			 * A​t​t​a​c​h​e​d
+			 */
+			alreadyAttached: string
 		}
 		/**
 		 * R​e​l​e​a​s​e​d​ ​S​K​U
@@ -3471,6 +3525,21 @@ type RootTranslation = {
 			 * T​h​i​s​ ​b​a​r​c​o​d​e​ ​w​a​s​ ​r​e​l​e​a​s​e​d​ ​f​r​o​m​ ​a​ ​r​e​t​i​r​e​d​ ​p​r​o​d​u​c​t​ ​—​ ​i​t​ ​w​i​l​l​ ​b​e​ ​r​e​u​s​e​d​.
 			 */
 			releasedBarcodeNotice: string
+			/**
+			 * B​a​r​c​o​d​e​ ​w​i​l​l​ ​b​e​ ​a​t​t​a​c​h​e​d​ ​t​o​ ​e​x​i​s​t​i​n​g​ ​S​K​U​ ​<​c​o​d​e​>​{​s​k​u​}​<​/​c​o​d​e​>
+			 * @param {unknown} sku
+			 */
+			attachToExisting: RequiredParams<'sku'>
+			/**
+			 * B​a​r​c​o​d​e​ ​w​i​l​l​ ​b​e​ ​a​t​t​a​c​h​e​d​ ​t​o​ ​t​h​e​ ​n​e​w​ ​S​K​U​ ​<​c​o​d​e​>​{​s​k​u​}​<​/​c​o​d​e​>
+			 * @param {unknown} sku
+			 */
+			attachToNew: RequiredParams<'sku'>
+			/**
+			 * B​a​r​c​o​d​e​ ​i​s​ ​a​l​r​e​a​d​y​ ​a​t​t​a​c​h​e​d​ ​t​o​ ​S​K​U​ ​<​c​o​d​e​>​{​s​k​u​}​<​/​c​o​d​e​>
+			 * @param {unknown} sku
+			 */
+			barcodeAlreadyAttached: RequiredParams<'sku'>
 		}
 		actions: {
 			/**
@@ -3481,6 +3550,10 @@ type RootTranslation = {
 			 * U​p​d​a​t​e​d
 			 */
 			updated: string
+			/**
+			 * A​t​t​a​c​h​e​d
+			 */
+			attached: string
 			/**
 			 * S​k​i​p​p​e​d
 			 */
@@ -3499,6 +3572,11 @@ type RootTranslation = {
 			 * @param {unknown} sku
 			 */
 			skuUpdated: RequiredParams<'sku'>
+			/**
+			 * B​a​r​c​o​d​e​ ​a​t​t​a​c​h​e​d​ ​t​o​ ​S​K​U​ ​{​s​k​u​}
+			 * @param {unknown} sku
+			 */
+			skuAttached: RequiredParams<'sku'>
 		}
 		reasonCodes: {
 			/**
@@ -3514,6 +3592,11 @@ type RootTranslation = {
 			 * @param {unknown} sku
 			 */
 			skuAlreadyExists: RequiredParams<'sku'>
+			/**
+			 * B​a​r​c​o​d​e​ ​a​l​r​e​a​d​y​ ​a​t​t​a​c​h​e​d​ ​t​o​ ​S​K​U​ ​{​s​k​u​}
+			 * @param {unknown} sku
+			 */
+			barcodeAlreadyAttached: RequiredParams<'sku'>
 			/**
 			 * S​K​U​ ​c​o​n​f​l​i​c​t​ ​r​e​q​u​i​r​e​s​ ​m​a​n​u​a​l​ ​r​e​s​o​l​u​t​i​o​n
 			 */
@@ -8163,6 +8246,46 @@ export type TranslationFunctions = {
 		 */
 		importButton: (arg: { n: unknown }) => LocalizedString
 		/**
+		 * Create {n} product
+		 */
+		importButtonCreate: (arg: { n: unknown }) => LocalizedString
+		/**
+		 * Create {n} products
+		 */
+		importButtonCreate_plural: (arg: { n: unknown }) => LocalizedString
+		/**
+		 * Attach {n} barcode
+		 */
+		importButtonAttach: (arg: { n: unknown }) => LocalizedString
+		/**
+		 * Attach {n} barcodes
+		 */
+		importButtonAttach_plural: (arg: { n: unknown }) => LocalizedString
+		/**
+		 * Create {create} · attach {attach}
+		 */
+		importButtonMixed: (arg: { attach: unknown, create: unknown }) => LocalizedString
+		/**
+		 * Products to create
+		 */
+		productsToCreate: () => LocalizedString
+		/**
+		 * Barcodes to attach
+		 */
+		barcodesToAttach: () => LocalizedString
+		/**
+		 * Already attached
+		 */
+		alreadyAttached: () => LocalizedString
+		/**
+		 * Attached
+		 */
+		attached: () => LocalizedString
+		/**
+		 * Repeat the same SKU on multiple rows with different UPCs to attach them to one product; no additional column is needed.
+		 */
+		repeatSkuHint: () => LocalizedString
+		/**
 		 * Importing…
 		 */
 		importing: () => LocalizedString
@@ -8245,6 +8368,14 @@ export type TranslationFunctions = {
 			 * Released barcode
 			 */
 			releasedBarcode: () => LocalizedString
+			/**
+			 * Attach
+			 */
+			attach: () => LocalizedString
+			/**
+			 * Attached
+			 */
+			alreadyAttached: () => LocalizedString
 		}
 		/**
 		 * Released SKU
@@ -8291,6 +8422,18 @@ export type TranslationFunctions = {
 			 * This barcode was released from a retired product — it will be reused.
 			 */
 			releasedBarcodeNotice: () => LocalizedString
+			/**
+			 * Barcode will be attached to existing SKU <code>{sku}</code>
+			 */
+			attachToExisting: (arg: { sku: unknown }) => LocalizedString
+			/**
+			 * Barcode will be attached to the new SKU <code>{sku}</code>
+			 */
+			attachToNew: (arg: { sku: unknown }) => LocalizedString
+			/**
+			 * Barcode is already attached to SKU <code>{sku}</code>
+			 */
+			barcodeAlreadyAttached: (arg: { sku: unknown }) => LocalizedString
 		}
 		actions: {
 			/**
@@ -8301,6 +8444,10 @@ export type TranslationFunctions = {
 			 * Updated
 			 */
 			updated: () => LocalizedString
+			/**
+			 * Attached
+			 */
+			attached: () => LocalizedString
 			/**
 			 * Skipped
 			 */
@@ -8317,6 +8464,10 @@ export type TranslationFunctions = {
 			 * SKU {sku} updated
 			 */
 			skuUpdated: (arg: { sku: unknown }) => LocalizedString
+			/**
+			 * Barcode attached to SKU {sku}
+			 */
+			skuAttached: (arg: { sku: unknown }) => LocalizedString
 		}
 		reasonCodes: {
 			/**
@@ -8331,6 +8482,10 @@ export type TranslationFunctions = {
 			 * SKU {sku} already exists
 			 */
 			skuAlreadyExists: (arg: { sku: unknown }) => LocalizedString
+			/**
+			 * Barcode already attached to SKU {sku}
+			 */
+			barcodeAlreadyAttached: (arg: { sku: unknown }) => LocalizedString
 			/**
 			 * SKU conflict requires manual resolution
 			 */

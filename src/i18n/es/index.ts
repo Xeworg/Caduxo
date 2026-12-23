@@ -957,6 +957,17 @@ const es: BaseTranslation = {
     invalid: "Inválidos",
     importLog: "Registro de importación",
     importButton: "Importar {n} productos",
+    importButtonCreate: "Crear {n} producto",
+    importButtonCreate_plural: "Crear {n} productos",
+    importButtonAttach: "Adjuntar {n} código de barras",
+    importButtonAttach_plural: "Adjuntar {n} códigos de barras",
+    importButtonMixed: "Crear {create} · adjuntar {attach}",
+    productsToCreate: "Productos a crear",
+    barcodesToAttach: "Códigos a adjuntar",
+    alreadyAttached: "Ya adjuntados",
+    attached: "Adjuntados",
+    repeatSkuHint:
+      "Repite el mismo SKU en varias filas con distintos UPC para adjuntarlos a un solo producto; no necesitas una columna adicional.",
     importing: "Importando…",
     importAnotherFile: "Importar otro archivo",
     conflictOptions: {
@@ -980,6 +991,8 @@ const es: BaseTranslation = {
       unknownUnit: "Unidad desconocida",
       releasedSku: "SKU liberado",
       releasedBarcode: "Código liberado",
+      attach: "Adjuntar",
+      alreadyAttached: "Adjuntado",
     },
     // Released SKU/barcode: advisory notices for rows whose identifier was
     // previously associated with a retired product. These rows pass through
@@ -997,15 +1010,20 @@ const es: BaseTranslation = {
       unknownUnitSuggest: 'No está en el catálogo — sugerido: {suggested}',
       releasedSkuNotice: 'Este SKU se liberó de un producto retirado — se reutilizará.',
       releasedBarcodeNotice: 'Este código de barras se liberó de un producto retirado — se reutilizará.',
+      attachToExisting: 'El código de barras se adjuntará al SKU existente <code>{sku}</code>',
+      attachToNew: 'El código de barras se adjuntará al nuevo SKU <code>{sku}</code>',
+      barcodeAlreadyAttached: 'El código de barras ya está adjuntado al SKU <code>{sku}</code>',
     },
     // Import result actions
     actions: {
       created: "Creados",
       updated: "Actualizados",
+      attached: "Adjuntado",
       skipped: "Omitidos",
       invalid: "Inválidos",
       skuCreated: "SKU {sku} creado",
       skuUpdated: "SKU {sku} actualizado",
+      skuAttached: "Código de barras adjuntado al SKU {sku}",
     },
     // Localized reason codes emitted by the backend. The frontend
     // dispatches on the matching code in `src-tauri/src/services/csv_io.rs`
@@ -1016,6 +1034,7 @@ const es: BaseTranslation = {
       requiredFieldSku: "Falta el campo obligatorio: SKU",
       requiredFieldDescription: "Falta el campo obligatorio: descripción",
       skuAlreadyExists: "El SKU {sku} ya existe",
+      barcodeAlreadyAttached: "El código de barras ya está adjuntado al SKU {sku}",
       skuConflictManual: "Conflicto de SKU: requiere resolución manual",
       barcodeBelongsToOtherProduct:
         "El código de barras {barcode} pertenece a otro producto",
