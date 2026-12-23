@@ -49,6 +49,7 @@
   import Combobox from "./ui/Combobox.svelte";
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
+  import Badge from "./ui/Badge.svelte";
   import { onMount } from "svelte";
   import { LL } from "../i18n/i18n-svelte.js";
   import { humanizeError } from "../lib/errors.js";
@@ -572,27 +573,35 @@
   </fieldset>
 
   {#if mode === "edit"}
-    <label class="checkbox-wrapper">
-      <input
-        type="checkbox"
-        class="checkbox checkbox-primary checkbox-sm"
-        bind:checked={isActive}
-      />
-      <span>{$LL.dashboard.active()}</span>
-    </label>
-    <!-- Read-only lifecycle indicator (PR `product-lifecycle-reusable-identifiers`) -->
-    {#if initial}
-      <div class="lifecycle-indicator">
-        <span class="lifecycle-label">{$LL.products.lifecycleEvents()}:</span>
-        {#if lifecycleOf(initial) === "retired"}
-          <span class="lifecycle-badge lifecycle-retired">{$LL.products.lifecycleRetired()}</span>
-        {:else if lifecycleOf(initial) === "archived"}
-          <span class="lifecycle-badge lifecycle-archived">{$LL.products.lifecycleArchived()}</span>
-        {:else}
-          <span class="lifecycle-badge lifecycle-active">{$LL.products.lifecycleActive()}</span>
-        {/if}
-      </div>
-    {/if}
+    <div class="state-row">
+      <label class="checkbox-wrapper">
+        <input
+          type="checkbox"
+          class="checkbox checkbox-primary checkbox-sm"
+          bind:checked={isActive}
+        />
+        <span>{$LL.dashboard.active()}</span>
+      </label>
+      <!-- Read-only lifecycle indicator (PR `product-lifecycle-reusable-identifiers`) -->
+      {#if initial}
+        <div class="lifecycle-indicator">
+          <span class="lifecycle-label">{$LL.products.lifecycleEvents()}:</span>
+          {#if lifecycleOf(initial) === "retired"}
+            <span class="lifecycle-badge lifecycle-retired">
+              <Badge semantic="retired" size="sm" dot>{$LL.products.lifecycleRetired()}</Badge>
+            </span>
+          {:else if lifecycleOf(initial) === "archived"}
+            <span class="lifecycle-badge lifecycle-archived">
+              <Badge semantic="neutral" size="sm" dot>{$LL.products.lifecycleArchived()}</Badge>
+            </span>
+          {:else}
+            <span class="lifecycle-badge lifecycle-active">
+              <Badge semantic="success" size="sm" dot>{$LL.products.lifecycleActive()}</Badge>
+            </span>
+          {/if}
+        </div>
+      {/if}
+    </div>
   {/if}
 
   <div class="form-actions">
@@ -609,7 +618,7 @@
     </Button>
     <Button
       type="button"
-      variant="ghost"
+      variant="outline"
       onclick={onCancel}
       disabled={submitting}
     >
@@ -622,37 +631,61 @@
   .product-form {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    max-width: 560px;
+    gap: 16px;
+    width: 100%;
+    max-width: 600px;
   }
 
   .form-title {
-    margin: 0 0 4px;
-    font-size: 1rem;
+    margin: 0;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--app-line);
+    font-size: 1.0625rem;
+    line-height: 1.3;
+    font-weight: 700;
+    color: var(--color-base-content);
+  }
+
+  .product-form :global(.fieldset-legend) {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-base-content);
+  }
+
+  .product-form :global(.btn-outline) {
+    border-color: var(--app-field-line);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+  }
+
+  .product-form :global(.btn-outline:hover) {
+    background: var(--color-base-200);
+    border-color: var(--app-field-line);
   }
 
   /* Barcodes subsection (create mode only) */
   .barcode-subsection {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 12px;
-    background: color-mix(in oklch, var(--color-base-200) 80%, transparent);
-    border: 1px solid color-mix(in oklch, var(--color-base-300) 60%, transparent);
-    border-radius: 8px;
+    gap: 12px;
+    padding: 14px;
+    background: var(--color-base-200);
+    border: 1px solid var(--app-line);
+    border-radius: var(--radius-field);
   }
 
   .subsection-title {
     margin: 0;
-    font-size: 0.9rem;
-    font-weight: 600;
+    font-size: 0.8125rem;
+    font-weight: 700;
     color: var(--color-base-content);
   }
 
   .grid-2 {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 12px;
+    align-items: start;
   }
 
   .checkbox-wrapper,
@@ -661,7 +694,8 @@
     align-items: center;
     gap: 8px;
     cursor: pointer;
-    font-size: 0.85rem;
+    font-size: 0.8125rem;
+    line-height: 1.4;
     color: var(--color-base-content);
   }
 
@@ -673,25 +707,29 @@
   .unit-field-col {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
   }
 
   .form-actions {
     display: flex;
-    gap: 8px;
     flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--app-line);
   }
 
   /* Inline unit creation sub-form (create mode only) */
   .inline-unit-form {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 10px;
-    background: color-mix(in oklch, var(--color-info) 8%, transparent);
-    border: 1px solid color-mix(in oklch, var(--color-info) 35%, transparent);
-    border-radius: 8px;
+    gap: 10px;
+    padding: 12px;
+    background: var(--app-soft-info);
+    border: 1px dashed color-mix(in oklch, var(--color-info) 45%, transparent);
+    border-left: 3px solid var(--color-info);
+    border-radius: var(--radius-field);
     grid-column: 1 / -1;
   }
 
@@ -703,15 +741,42 @@
   }
 
   .inline-unit-hint {
-    font-size: 0.85rem;
+    font-size: 0.8125rem;
     font-weight: 600;
-    color: var(--color-info);
+    color: var(--color-base-content);
   }
 
   .kind-radios {
     display: flex;
-    gap: 12px;
-    padding: 6px 0;
+    flex-wrap: wrap;
+    gap: 14px;
+    padding: 2px 0;
+  }
+
+  .product-form textarea {
+    padding: 8px 10px;
+    border: 1px solid var(--app-field-line);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    font-family: inherit;
+    font-size: 0.875rem;
+    line-height: 1.45;
+    resize: vertical;
+    transition:
+      border-color var(--duration-fast) var(--ease-out-soft),
+      box-shadow var(--duration-fast) var(--ease-out-soft);
+  }
+
+  .product-form textarea::placeholder {
+    color: var(--app-muted-65);
+    opacity: 1;
+  }
+
+  .product-form textarea:focus-visible {
+    outline: none;
+    border-color: var(--color-primary);
+    box-shadow: var(--app-shadow-focus);
   }
 
   /* Screen-reader only utility (Bootstrap-style sr-only). The fieldset-legend
@@ -730,12 +795,22 @@
   }
 
   /* ── Lifecycle indicator (read-only, PR `product-lifecycle-reusable-identifiers`) ── */
+  .state-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 2px 0;
+  }
+
   .lifecycle-indicator {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    font-size: 0.85rem;
-    color: color-mix(in oklch, var(--color-base-content) 75%, transparent);
+    font-size: 0.8125rem;
+    color: var(--app-muted);
   }
 
   .lifecycle-label {
@@ -743,24 +818,13 @@
   }
 
   .lifecycle-badge {
-    font-size: 0.75rem;
-    border-radius: 4px;
-    padding: 2px 7px;
-    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
   }
 
-  .lifecycle-active {
-    background: color-mix(in oklch, var(--color-success) 15%, transparent);
-    color: var(--color-success);
-  }
-
-  .lifecycle-archived {
-    background: var(--color-base-200);
-    color: color-mix(in oklch, var(--color-base-content) 60%, transparent);
-  }
-
-  .lifecycle-retired {
-    background: color-mix(in oklch, var(--color-warning) 18%, transparent);
-    color: color-mix(in oklch, var(--color-warning) 80%, var(--color-base-content));
+  @media (max-width: 640px) {
+    .grid-2 {
+      grid-template-columns: 1fr;
+    }
   }
 </style>

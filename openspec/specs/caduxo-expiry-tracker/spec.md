@@ -1191,6 +1191,154 @@ Caduxo shall allow users to map CSV columns manually when the source file uses d
 
 Caduxo shall show an import preview with duplicate warnings before committing imported products.
 
+### Requirement: repeated SKU rows attach multiple UPCs
+
+A repeated-SKU CSV layout (`upc,sku,description` repeated for each barcode,
+with no extra column required) SHALL group rows that share the same trimmed
+SKU, compatible file-side product fields (required description plus any
+optional fields the file actually maps), and at least two distinct literal
+values in the regular mapped UPC/barcode column. Optional
+`additional_barcodes` values SHALL NOT by themselves trigger grouping; a
+same-primary/extra-list legacy file stays under the existing row-by-row
+strategy, while a qualifying group still honors `additional_barcodes` mapping
+or its explicit-null opt-out. The group SHALL work under the ordinary
+preview/confirm flow without selecting an overwrite strategy or mapping
+`additional_barcodes`. Existing single-row Skip/Update/Review outcomes,
+explicit `additional_barcodes` mapping/opt-out, and released-identifier
+contracts remain unchanged.
+
+For a compatible repeated group with no non-retired SKU owner, confirmation
+SHALL create one product with every distinct UPC attached (the first row's
+barcode cell as primary, later codes non-primary). For a compatible repeated
+group whose SKU belongs to an existing active product, the SKU identifies the
+active product for this barcode-only case: confirmation SHALL append only the
+missing UPCs as non-primary barcodes, preserving the existing primary barcode
+and all stored product metadata (no metadata edit, no updated_at change).
+Only metadata supplied by the CSV is compared against the existing product;
+absent optional columns SHALL NOT be compared to defaults or treated as a
+conflict with locally enriched category, unit, alert-days, or notes metadata,
+and are never overwritten. Existing codes already attached to the target
+product are idempotent no-ops. Preview SHALL distinguish create versus
+attach rows (`attach_barcode`, `barcode_already_attached`) and expose
+`create_product_count`, `attach_barcode_count`, and `already_attached_count`;
+import results SHALL expose `attached` rows and the UI button/summary SHALL
+reflect the actual create-versus-attach actions, including files containing
+only an existing SKU. Rows with mixed in-file metadata, invalid fields, an
+archived SKU owner, a supplied-metadata mismatch against the existing product,
+or a barcode owned by another active/archived product SHALL NOT be
+auto-attached; mixed metadata/archived owners keep the existing per-row
+outcomes, an existing supplied-metadata mismatch keeps the conflict outcomes
+without changes, and an other-owner barcode conflict rejects the whole group
+without creating a product, attaching other group codes, mutating the owner,
+or changing counters. Exact UPC strings including leading zeros are preserved
+verbatim.
+
+#### Scenario: repeated SKU creates one product with all UPCs
+
+- GIVEN a CSV has rows `7501111111111,REP-NEW,Repeated product` and
+  `0002222222222,REP-NEW,Repeated product`
+- WHEN previewed and imported with the default strategy and no explicit
+  `additional_barcodes` mapping
+- THEN preview shows one product to create plus one barcode to attach and
+  marks the second row as attaching to the new SKU
+- AND import creates one product whose primary barcode is
+  `7501111111111` and whose secondary barcode is `0002222222222`
+- AND both exact codes and the SKU resolve to that same product
+
+#### Scenario: repeated SKU appends UPCs to an existing active product
+
+- GIVEN an active product with primary barcode `7503333333333` and locally
+  stored notes/alert-days/unit/category metadata exists
+- WHEN an ordinary `upc,sku,description` file repeats that SKU with identical
+  file-side description and distinct new UPCs under the default strategy
+- THEN preview is actionable with create count zero and attach count equal to
+  the new rows
+- AND absent CSV optional columns do not conflict with or overwrite the local
+  metadata
+- AND confirmation attaches the new UPCs without changing the primary barcode,
+  metadata, or `updated_at`
+- AND confirming the same file again reports the codes as already attached
+  and leaves stored barcodes unchanged
+
+#### Scenario: legacy same-primary extra-list file keeps row-by-row behavior
+
+- GIVEN repeated rows share one regular UPC value but differ only in optional
+  `additional_barcodes` lists
+- WHEN previewed and imported under the default strategy
+- THEN the rows do not form a repeated-UPC group and keep existing
+  single-row outcomes without merging the later optional list
+
+#### Scenario: incompatible repeated group is rejected safely
+
+- GIVEN repeated SKU rows have mixed in-file metadata, an archived owner, a
+  supplied-metadata mismatch against the existing product, or a UPC owned by
+  another active/archived product
+- WHEN previewed or imported
+- THEN mixed metadata, supplied-metadata mismatches, and archived owners keep
+  the existing per-row conflict semantics
+- AND an other-owner barcode conflict blocks the group without product,
+  barcode, owner, or counter changes
+
+### Requirement: multi-barcode CSV export/import round trip
+
+Caduxo shall preserve every barcode of a product across the canonical
+products CSV export and import.
+
+The canonical products export header includes `primary_barcode` and
+`additional_barcodes`; `additional_barcodes` is a backslash-escaped,
+semicolon-separated list of the remaining barcodes: within each additional
+barcode literal `\` is encoded as `\\` and literal `;` as `\;`, then encoded
+barcodes are joined with an unescaped `;`. Import must decode those escapes
+(`\\` -> `\`, `\;` -> `;`), keep unescaped lists splitting normally, and
+preserve literal semicolons/backslashes as part of one barcode rather than
+splitting them. Import must auto-detect those headers and accept an optional
+explicit `CsvColumnMapping.additional_barcodes` column index: an omitted key
+auto-detects (legacy partial mappings), a numeric index maps that column
+(including manual changes), and explicit `null` (`Not mapped`) disables
+auto-detection so no secondary column is read for preview or import while
+`mapping_used` still serializes as number or `null`. The ordinary
+single-barcode column (`barcode`, `upc`, `primary_barcode`, or any existing
+alias) remains one literal value and must not be split on `;`; a valid
+semicolon inside that value is preserved unchanged. `additional_barcodes`
+tokens are trimmed, blank tokens dropped, duplicates deduplicated, and any
+value repeating the primary barcode omitted so no empty, phantom, or
+duplicate barcode rows are created. Exact textual values, including leading
+zeros, must survive preview, commit, storage, and scanner lookup. Preview
+must expose the decoded `additional_barcodes` list per row so the user sees
+what will be read.
+
+Import attaches the primary barcode as the product's primary barcode and the
+additional barcodes as non-primary barcodes on that same product row. Under
+`Update`, existing product fields and the existing primary-barcode
+designation are preserved while missing barcodes are attached without
+overwriting or reassigning another product's barcode. Invalid additional
+barcodes reject the row before any product or counter mutation. A barcode
+owned by another non-retired product blocks a new-SKU row with the existing
+per-strategy outcome and leaves no partial product, barcode, or counters;
+retired-only owners keep the existing reusable/pass-through semantics.
+Existing single-barcode Skip, Update, and Review outcomes remain unchanged.
+
+#### Scenario: exported multi-barcode product round-trips
+
+- GIVEN a product has primary barcode `7501111111111` and additional
+  barcodes `0002222222222` and `7503333333333`
+- WHEN its exported products CSV is previewed and imported into an empty
+  catalog
+- THEN preview lists both additional barcodes and import attaches all three
+  codes to the new product with `7501111111111` as primary
+- AND exact textual values including the leading-zero `0002222222222` are
+  preserved and found by barcode/scanner lookup
+
+#### Scenario: literal delimiters in secondary barcodes round-trip
+
+- GIVEN a product has a secondary barcode containing a literal `;` or `\`
+- WHEN its canonical products CSV is exported, previewed, and imported into
+  an empty catalog
+- THEN the decoded secondary barcode stays one literal value and exact
+  scanner lookup finds it
+- AND an unescaped semicolon-separated external list still imports its
+  separate barcode values
+
 ## Capability: Reports
 
 ### Requirement: MVP reports
@@ -1770,7 +1918,115 @@ Caduxo shall support normal operation without internet access.
 
 ### Requirement: backup and restore
 
-Caduxo shall provide a manual backup/export and restore path.
+Caduxo shall provide a manual backup/export and restore path, including safe restoration of supported older-schema backups.
+
+Backup validation SHALL treat the source file as read-only and recognize an older supported Caduxo schema only when its `_sqlx_migrations` history is a contiguous successful authored lineage from V1 through the detected version, every applied description and sqlx checksum matches the shared migration catalog, the tables expected for that lineage are present, and bounded SQLite integrity plus foreign-key checks pass. Detection SHALL NOT rely on `MAX(version)` alone. Unknown, future, gapped, failed, inconsistent, checksum-modified, foreign, corrupt, or missing-required-table backups SHALL be rejected without changing active data, the active pool, or the recovery file. Validation SHALL return the detected schema version, the latest supported schema version, and whether a supported legacy backup requires an upgrade so the UI can show a clear localized distinction and keep explicit destructive confirmation.
+
+A source backup SHALL be a self-contained portable file: nonempty SQLite `-wal`, `-shm`, or `-journal` sidecars that may carry committed or rollback-recordable state SHALL be rejected before any SQLite validation connection or promotion, with an actionable check naming the pending sidecar suffixes, and without checkpointing or modifying the source. Staging SHALL recheck source sidecars before and after copy and verify the finalized candidate's WAL checkpoint and rollback-journal mode were actually accepted before clearing only empty staging leftovers. Standard exports and no-sidecar backups (including supported legacy V17 samples) SHALL remain supported.
+
+Staging SHALL create a fresh private writable file before copying source bytes (mode 0600 on Unix; normal platform-safe new-file creation elsewhere) rather than copying the source's permissions or broadening write bits. Restoring a read-only 0444 source SHALL leave the promoted active database owner-private with no group or world read/write bits, while leaving the source file's bytes and 0444 mode unchanged.
+
+#### Scenario: supported legacy backup reports upgrade and restores after explicit confirmation
+
+- GIVEN a genuine older supported Caduxo backup with valid migration history, lineage tables, integrity, and foreign keys
+- WHEN validation runs
+- THEN it is reported as restorable with a legacy upgrade signal and detected/latest schema versions
+- AND the source file remains byte-for-byte unchanged
+- WHEN restore is requested without explicit confirmation
+- THEN the destructive-confirmation rule rejects it without touching active data
+- WHEN restore is confirmed through the real restore command
+- THEN the actual source is revalidated
+- AND an isolated same-directory staging copy is migrated with the authored migration runner to the latest schema
+- AND the prepared copy is verified for the latest tables, integrity, and foreign keys, checkpointed, and finalized without pending sidecars before promotion
+- AND the reopened pool exposes the legacy data through current app services
+- AND the previous active database is retained as the recovery file while the original backup source remains unchanged
+
+#### Scenario: legacy migration failure preserves active state and recovery
+
+- GIVEN a backup whose history/version/table preflight passes but whose staged migration fails
+- WHEN restore is confirmed
+- THEN the failure retains migration-stage detail and an error is returned
+- AND the active database, active pool, recovery file, and original backup source remain unchanged with no staging leftovers
+
+#### Scenario: invalid or unsupported backup histories are rejected
+
+- GIVEN a non-Caduxo, corrupt, future-version, gapped, failed-migration, checksum-modified, inconsistent-history, missing-table, or foreign-key-violating file
+- WHEN validation or restore runs
+- THEN it is rejected without stored changes and with stage-specific validation details
+
+#### Scenario: portable backup with pending SQLite sidecars is rejected without mutation
+
+- GIVEN a genuine backup whose committed record is present only in a nonempty `-wal` sidecar, or a backup with a nonempty rollback `-journal` sidecar
+- WHEN validation or confirmed restore runs
+- THEN it is rejected before opening a SQLite validation connection or staging/promotion with an actionable sidecar check naming the suffix
+- AND the main file and all sidecars remain byte-for-byte unchanged
+- AND active data, the active pool, and the recovery file remain untouched
+- AND a self-contained no-sidecar V17 backup and standard exports remain supported
+
+#### Scenario: restoring a read-only backup keeps the active database private
+
+- GIVEN a genuine supported V17 or latest backup source with mode 0444 and no pending sidecars
+- WHEN confirmed restore succeeds
+- THEN the promoted active database is created with private owner read/write permissions and no group/world read/write bits (0600 on Unix)
+- AND restored data reads through current services and the pool remains healthy
+- AND the original backup source bytes and 0444 mode remain unchanged
+
+#### Scenario: current-schema pre-update snapshots remain current-only
+
+- GIVEN the pre-update snapshot guard validates an exported snapshot
+- WHEN the snapshot is a legacy schema that would require upgrade
+- THEN the guard rejects it rather than relaxing the snapshot contract
+- AND a current-schema snapshot continues to validate and restore through the normal confirmation path
+
+### Requirement: packaged backup format (.cadbk)
+
+Manual interactive backup export SHALL write one bounded version-1 `.cadbk` package frame with a fixed unmistakable magic, an exact supported format version (1), a bounded metadata length, an exact SQLite payload length, and a SHA-256 corruption digest over the framed content. The digest detects corruption, truncation, or trailing bytes only and is not authentication. Package metadata (format version, app version, SQLite schema version, creation timestamp) is informational and SHALL NOT override actual payload validation. A package SHALL contain one standalone SQLite payload and no archive member names, arbitrary extraction paths, compression, raw `-wal` file, or new cryptography. The final extension is `.cadbk`; `.caduxo-backup` was never shipped and is not required as an alias.
+
+Interactive export SHALL generate the one complete payload with the existing `VACUUM INTO` consistent snapshot mechanism so committed records still in WAL are integrated, and the interactive save dialog SHALL default to `caduxo-backup-YYYY-MM-DD.cadbk`. The exporter SHALL stage the payload and package privately with unique attempts in the destination directory, validate/write complete bytes before publishing, survive snapshot/wrap/publish failure with any valid prior destination unchanged, clean only its own staging files, and leave the active database unchanged.
+
+Validation and restore SHALL recognize package content by package magic rather than filename extension. Package preview and confirmed restore SHALL verify frame bounds, exact version, exact payload length, and digest, materialize the verified payload in backend-managed private scratch, and apply the existing SQLite header, schema lineage/version, foreign-key, integrity, sidecar, migration, promotion, and recovery stages to the actual payload. Malformed, unsupported-version, oversized-metadata, truncated, trailing, corrupt, or metadata-inconsistent inputs SHALL be rejected without writing the active database, active pool, or recovery file and without leaving backend scratch files. Confirmed restore SHALL retain explicit confirmation, fresh source revalidation, source immutability, and no mutation of the selected source. Raw SQLite `.db`/`.sqlite`/`.sqlite3` restore (including supported older schemas) and internal raw pre-update `.db` recovery export SHALL remain unchanged; pre-update snapshots SHALL NOT be routed through the packaged default.
+
+#### Scenario: .cadbk export, preview, and confirmed restore retain committed WAL data
+
+- GIVEN an active Caduxo database with a committed record present only in its WAL sidecar
+- WHEN interactive `.cadbk` export runs
+- THEN one version-1 package with exact framed lengths, metadata, and matching SHA-256 digest is written
+- AND its single standalone SQLite payload contains the WAL-only committed record with no bundled raw WAL
+- AND the active source remains unchanged
+- WHEN preview validation runs
+- THEN the package is validated by materialized payload in private scratch and scratch is cleaned up
+- AND the package source bytes remain unchanged
+- WHEN confirmed restore runs
+- THEN explicit confirmation is required, the actual source is revalidated, the verified payload is staged and restored, and recovery retains the previous active database
+- AND no staging or preview scratch files remain
+
+#### Scenario: malformed or corrupt .cadbk packages are rejected everywhere
+
+- GIVEN `.cadbk` inputs with an unknown format version, oversized metadata length, truncated file, trailing bytes, modified metadata, or modified payload digest
+- WHEN validation or confirmed restore runs
+- THEN each is rejected with package-specific validation detail and without writing active data, active pool, recovery data, or the source file
+- AND no preview or restore scratch files remain
+
+#### Scenario: package metadata cannot override actual database checks
+
+- GIVEN a `.cadbk` package whose informational metadata claims a newer schema version while its payload is a supported legacy schema, a non-Caduxo payload, or a corrupt payload
+- WHEN validation runs
+- THEN the actual payload schema/lineage/integrity checks determine detection, upgrade requirement, and restorability
+- AND metadata alone never approves an incompatible or corrupt payload
+
+#### Scenario: legacy raw SQLite and raw pre-update recovery remain compatible
+
+- GIVEN an older plain `.db` backup, a raw SQLite file named with a `.cadbk` extension, and a `.cadbk` package named with a `.db` extension
+- WHEN validation or restore runs
+- THEN raw SQLite files continue through the existing legacy-capable path and packages are recognized by magic regardless of filename
+- AND an automatic pre-update snapshot remains a raw `.db` file in the pre-update backup directory and restores through the normal path
+
+#### Scenario: failed packaging preserves a prior destination and cleans staging
+
+- GIVEN a valid prior destination file and a `.cadbk` export whose snapshot, wrap, or publish step fails
+- WHEN export fails
+- THEN the prior destination bytes and active source remain unchanged
+- AND only the failed attempt's own staging files are removed with no hidden scratch leftovers
 
 ### Requirement: migrations
 

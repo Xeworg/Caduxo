@@ -20,6 +20,9 @@
   import Badge from "./ui/Badge.svelte";
   import Alert from "./ui/Alert.svelte";
   import Button from "./ui/Button.svelte";
+  import EmptyState from "./ui/EmptyState.svelte";
+  import Icon from "./ui/Icon.svelte";
+  import LoadingState from "./ui/LoadingState.svelte";
 
   // ── View state ─────────────────────────────────────────────────────────────
 
@@ -416,48 +419,59 @@
       })();
     </script>
 
-    <div class="page">
-      <header class="page-header">
-        <h1>{$LL.products.catalog.pageTitle()}</h1>
+    <div class="page page-shell">
+      <header class="page-header page-shell-header">
+        <h1 class="page-shell-title">{$LL.products.catalog.pageTitle()}</h1>
         {#if view === "list"}
-          <div class="page-header-actions">
-            <button
-              class="btn-secondary"
-              onclick={exportProducts}
-              disabled={exporting}
-              title={$LL.products.catalog.exportCsvTitle()}
-            >
-              {exporting ? $LL.products.catalog.exporting() : $LL.products.catalog.exportCsv()}
-            </button>
-            <button class="btn-primary" onclick={startCreate}>
+          <div class="page-header-actions page-shell-actions">
+            <span class="export-action" title={$LL.products.catalog.exportCsvTitle()}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={exporting}
+                onclick={exportProducts}
+              >
+                {exporting ? $LL.products.catalog.exporting() : $LL.products.catalog.exportCsv()}
+              </Button>
+            </span>
+            <Button variant="primary" size="sm" onclick={startCreate}>
               + {$LL.products.createProduct()}
-            </button>
+            </Button>
           </div>
         {/if}
       </header>
 
-  {#if errorMsg}
-    <Alert variant="error">{errorMsg}</Alert>
-  {/if}
-  {#if successMsg}
-    <Alert variant="success">{successMsg}</Alert>
-  {/if}
+      {#if errorMsg}
+        <div class="catalog-banner">
+          <Alert variant="error">{errorMsg}</Alert>
+        </div>
+      {/if}
+      {#if successMsg}
+        <div class="catalog-banner">
+          <Alert variant="success">{successMsg}</Alert>
+        </div>
+      {/if}
 
       {#if view === "list"}
         <!-- ── Search bar ──────────────────────────────────────────────────── -->
         <div class="search-bar">
-          <input
-            class="search-input"
-            type="text"
-            bind:value={searchQuery}
-            oninput={onSearchInput}
-            placeholder={$LL.products.catalog.searchPlaceholder()}
-            autocomplete="off"
-          />
+          <div class="search-field">
+            <span class="search-field-icon" aria-hidden="true">
+              <Icon name="document-magnifying-glass" size="sm" />
+            </span>
+            <input
+              class="search-input"
+              type="text"
+              bind:value={searchQuery}
+              oninput={onSearchInput}
+              placeholder={$LL.products.catalog.searchPlaceholder()}
+              autocomplete="off"
+            />
+          </div>
           {#if searchQuery}
-            <button type="button" class="btn-secondary btn-small" onclick={clearSearch}>
+            <Button variant="ghost" size="sm" onclick={clearSearch}>
               {$LL.products.catalog.clear()}
-            </button>
+            </Button>
           {/if}
           <div class="category-filter">
             <CategoryPicker
@@ -471,7 +485,7 @@
                Preferences persist in localStorage. -->
           <div class="toolbar-menu-wrap" bind:this={displayMenuRoot}>
             <Button
-              variant="secondary"
+              variant="outline"
               size="sm"
               aria-label={$LL.products.catalog.displayFiltersAria()}
               onclick={() => (displayMenuOpen = !displayMenuOpen)}
@@ -513,7 +527,7 @@
                visible. Preferences persist in localStorage. -->
           <div class="columns-menu-wrap" bind:this={columnsMenuRoot}>
             <Button
-              variant="secondary"
+              variant="outline"
               size="sm"
               aria-label={$LL.products.catalog.toggleColumnsAria()}
               onclick={() => (columnsMenuOpen = !columnsMenuOpen)}
@@ -538,206 +552,254 @@
           </div>
         </div>
 
-    {#if loading}
-      <p class="loading">{$LL.products.catalog.loading()}</p>
-    {:else if searching && results.length === 0}
-      <p class="loading">{$LL.products.catalog.searching()}</p>
-    {:else if results.length === 0}
-      <div class="empty-state">
-        {#if appliedQuery}
-          <p>{$LL.products.catalog.noProductsMatch({ query: appliedQuery })}</p>
+        {#if loading}
+          <div class="catalog-state loading">
+            <LoadingState variant="text" label={$LL.products.catalog.loading()} />
+          </div>
+        {:else if searching && results.length === 0}
+          <div class="catalog-state loading">
+            <LoadingState variant="text" label={$LL.products.catalog.searching()} />
+          </div>
+        {:else if results.length === 0}
+          <div class="empty-state surface-card">
+            {#if appliedQuery}
+              <EmptyState
+                icon="search"
+                title={$LL.products.catalog.noProductsMatch({ query: appliedQuery })}
+              />
+            {:else}
+              <EmptyState
+                icon="inbox"
+                title={$LL.products.catalog.noProductsYet()}
+                body={$LL.products.catalog.noProductsYetHint()}
+              />
+            {/if}
+          </div>
         {:else}
-          <p>{$LL.products.catalog.noProductsYet()}</p>
-          <p class="hint">{$LL.products.catalog.noProductsYetHint()}</p>
-        {/if}
-      </div>
-    {:else}
-      <div class="results-summary">
-        <span>{displayedProducts.length === 1
-          ? $LL.products.catalog.productCount({ n: displayedProducts.length })
-          : $LL.products.catalog.productCount_plural({ n: displayedProducts.length })}</span>
-        {#if appliedQuery}
-          <span class="results-filter">{$LL.products.catalog.forQuery({ query: appliedQuery })}</span>
-        {/if}
-      </div>
-      <Table zebra aria-label={$LL.products.catalog.pageTitle()}>
-        {#snippet head()}
-          <tr>
-            <th>{$LL.products.productDescription()}</th>
-            <th>{$LL.products.productSku()}</th>
-            {#if visibleColumns.has("barcode")}
-              <th>{$LL.products.productBarcode()}</th>
+          <div class="results-summary">
+            <span>{displayedProducts.length === 1
+              ? $LL.products.catalog.productCount({ n: displayedProducts.length })
+              : $LL.products.catalog.productCount_plural({ n: displayedProducts.length })}</span>
+            {#if appliedQuery}
+              <span class="results-filter">{$LL.products.catalog.forQuery({ query: appliedQuery })}</span>
             {/if}
-            {#if visibleColumns.has("unit")}
-              <th>{$LL.products.catalog.columnUnit()}</th>
-            {/if}
-            {#if visibleColumns.has("alertDays")}
-              <th>{$LL.products.catalog.columnAlertDays()}</th>
-            {/if}
-            {#if visibleColumns.has("status")}
-              <th>{$LL.dashboard.status()}</th>
-            {/if}
-          </tr>
-        {/snippet}
-        {#snippet body()}
-          {#each displayedProducts as product (product.id)}
-            <tr
-              class="product-row"
-              class:archived={lifecycleOf(product) === "archived"}
-              class:retired={lifecycleOf(product) === "retired"}
-              class:highlighted={highlightedProductId === product.id}
-              tabindex="0"
-              onclick={() => openDetail(product)}
-              onkeydown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  openDetail(product);
-                }
-              }}
-            >
-              <td>
-                <button
-                  type="button"
-                  class="product-link"
-                  onclick={(e) => { e.stopPropagation(); openDetail(product); }}
-                >
-                  {product.description}
-                </button>
-              </td>
-              <td class="cell-mono">{product.sku}</td>
-              {#if visibleColumns.has("barcode")}
-                <td class="cell-mono">{product.primary_barcode ?? "—"}</td>
-              {/if}
-              {#if visibleColumns.has("unit")}
-                <td>{product.default_unit ?? "—"}</td>
-              {/if}
-              {#if visibleColumns.has("alertDays")}
-                <td class="cell-mono">{product.default_alert_days_before}</td>
-              {/if}
-              {#if visibleColumns.has("status")}
-                <td>
-                  {#if lifecycleOf(product) === "retired"}
-                    <Badge semantic="retired" size="sm">{$LL.products.lifecycleRetired()}</Badge>
-                  {:else if product.is_active}
-                    <Badge semantic="success" size="sm">{$LL.stores.active()}</Badge>
-                  {:else}
-                    <Badge semantic="neutral" size="sm">{$LL.products.archived()}</Badge>
+          </div>
+          <div class="catalog-card surface-card">
+            <Table zebra scrollable aria-label={$LL.products.catalog.pageTitle()}>
+              {#snippet head()}
+                <tr>
+                  <th>{$LL.products.productDescription()}</th>
+                  <th>{$LL.products.productSku()}</th>
+                  {#if visibleColumns.has("barcode")}
+                    <th>{$LL.products.productBarcode()}</th>
                   {/if}
-                </td>
-              {/if}
-            </tr>
-          {/each}
-        {/snippet}
-      </Table>
-    {/if}
+                  {#if visibleColumns.has("unit")}
+                    <th>{$LL.products.catalog.columnUnit()}</th>
+                  {/if}
+                  {#if visibleColumns.has("alertDays")}
+                    <th>{$LL.products.catalog.columnAlertDays()}</th>
+                  {/if}
+                  {#if visibleColumns.has("status")}
+                    <th>{$LL.dashboard.status()}</th>
+                  {/if}
+                </tr>
+              {/snippet}
+              {#snippet body()}
+                {#each displayedProducts as product (product.id)}
+                  <tr
+                    class="product-row"
+                    class:archived={lifecycleOf(product) === "archived"}
+                    class:retired={lifecycleOf(product) === "retired"}
+                    class:highlighted={highlightedProductId === product.id}
+                    tabindex="0"
+                    onclick={() => openDetail(product)}
+                    onkeydown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        openDetail(product);
+                      }
+                    }}
+                  >
+                    <td>
+                      <button
+                        type="button"
+                        class="product-link"
+                        onclick={(e) => { e.stopPropagation(); openDetail(product); }}
+                      >
+                        {product.description}
+                      </button>
+                    </td>
+                    <td class="cell-mono">{product.sku}</td>
+                    {#if visibleColumns.has("barcode")}
+                      <td class="cell-mono">{product.primary_barcode ?? "—"}</td>
+                    {/if}
+                    {#if visibleColumns.has("unit")}
+                      <td>{product.default_unit ?? "—"}</td>
+                    {/if}
+                    {#if visibleColumns.has("alertDays")}
+                      <td class="cell-mono">{product.default_alert_days_before}</td>
+                    {/if}
+                    {#if visibleColumns.has("status")}
+                      <td>
+                        {#if lifecycleOf(product) === "retired"}
+                          <Badge semantic="retired" size="sm">{$LL.products.lifecycleRetired()}</Badge>
+                        {:else if product.is_active}
+                          <Badge semantic="success" size="sm">{$LL.stores.active()}</Badge>
+                        {:else}
+                          <Badge semantic="neutral" size="sm">{$LL.products.archived()}</Badge>
+                        {/if}
+                      </td>
+                    {/if}
+                  </tr>
+                {/each}
+              {/snippet}
+            </Table>
+          </div>
+        {/if}
 
-  {:else if view === "create"}
-    <section class="panel">
-      <ProductForm
-        mode="create"
-        {categories}
-        onSaved={handleSaved}
-        onCancel={cancelForm}
-        onCategoryCreated={handleCategoryCreated}
-      />
-    </section>
+      {:else if view === "create"}
+        <section class="panel panel-form">
+          <ProductForm
+            mode="create"
+            {categories}
+            onSaved={handleSaved}
+            onCancel={cancelForm}
+            onCategoryCreated={handleCategoryCreated}
+          />
+        </section>
 
-  {:else if view === "edit" && selectedProduct}
-    <section class="panel">
-      <ProductForm
-        mode="edit"
-        initial={selectedProduct}
-        {categories}
-        onSaved={handleSaved}
-        onCancel={cancelForm}
-        onCategoryCreated={handleCategoryCreated}
-      />
-    </section>
+      {:else if view === "edit" && selectedProduct}
+        <section class="panel panel-form">
+          <ProductForm
+            mode="edit"
+            initial={selectedProduct}
+            {categories}
+            onSaved={handleSaved}
+            onCancel={cancelForm}
+            onCategoryCreated={handleCategoryCreated}
+          />
+        </section>
 
-  {:else if view === "detail" && selectedProductId}
-    <section class="panel">
-      <ProductDetailPage
-        productId={selectedProductId!}
-        onBack={cancelForm}
-        onEdit={handleEditedFromDetail}
-        onLifecycleChanged={handleLifecycleChanged}
-        onBarcodeChanged={handleBarcodeChanged}
-      />
-    </section>
-  {/if}
-</div>
+      {:else if view === "detail" && selectedProductId}
+        <section class="panel panel-detail">
+          <ProductDetailPage
+            productId={selectedProductId!}
+            onBack={cancelForm}
+            onEdit={handleEditedFromDetail}
+            onLifecycleChanged={handleLifecycleChanged}
+            onBarcodeChanged={handleBarcodeChanged}
+          />
+        </section>
+      {/if}
+    </div>
 
 <style>
   .page {
-    padding: 24px 32px;
-    max-width: 1100px;
-    margin: 0 auto;
-  }
-
-  .page-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    margin-bottom: 20px;
+    min-width: 0;
   }
 
   .page-header h1 {
     margin: 0;
-    font-size: 1.5rem;
+    font-size: 1.375rem;
+    line-height: 1.25;
+    font-weight: 700;
+    color: var(--color-base-content);
   }
 
-  .loading {
-    color: color-mix(in oklch, var(--color-base-content) 70%, transparent);
-    font-style: italic;
-  }
-
-  .empty-state {
-    background: var(--color-base-100);
-    border: 1px dashed var(--color-base-300);
-    border-radius: 10px;
-    padding: 40px 20px;
-    text-align: center;
-  }
-
-  .empty-state p {
-    margin: 0 0 6px;
-    color: color-mix(in oklch, var(--color-base-content) 75%, transparent);
-  }
-
-  .empty-state .hint {
-    font-size: 0.85rem;
-    color: color-mix(in oklch, var(--color-base-content) 55%, transparent);
-  }
-
-  /* Search bar */
-  .search-bar {
+  .page-header-actions {
     display: flex;
-    gap: 8px;
-    margin-bottom: 16px;
     flex-wrap: wrap;
     align-items: center;
+    gap: 8px;
+  }
+
+  .export-action {
+    display: inline-flex;
+  }
+
+  .page-header-actions :global(.btn-outline),
+  .search-bar :global(.btn-outline) {
+    border-color: var(--app-field-line);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+  }
+
+  .page-header-actions :global(.btn-outline:hover),
+  .search-bar :global(.btn-outline:hover) {
+    background: var(--color-base-200);
+    border-color: var(--app-field-line);
+  }
+
+  .catalog-banner {
+    margin-bottom: 12px;
+  }
+
+  /* Search and filter toolbar */
+  .search-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .search-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 280px;
+    min-width: 220px;
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--app-field-line);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    color: var(--app-muted);
+    transition:
+      border-color var(--duration-fast) var(--ease-out-soft),
+      box-shadow var(--duration-fast) var(--ease-out-soft);
+  }
+
+  .search-field:focus-within {
+    border-color: var(--color-primary);
+    box-shadow: var(--app-shadow-focus);
+  }
+
+  .search-field-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--app-muted);
   }
 
   .search-input {
-    flex: 1 1 320px;
-    padding: 8px 12px;
-    border: 1px solid var(--color-base-300);
-    border-radius: 6px;
-    font-size: 0.9rem;
-    font-family: inherit;
-    background: var(--color-base-100);
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
     color: var(--color-base-content);
-    min-width: 240px;
+    font: inherit;
+    font-size: 0.8125rem;
   }
 
-  .search-input:focus {
-    outline: 2px solid var(--color-primary);
-    border-color: var(--color-primary);
+  .search-input::placeholder {
+    color: var(--app-muted-65);
+    opacity: 1;
+  }
+
+  .search-input:focus-visible {
+    outline: none;
   }
 
   .category-filter {
-    flex: 0 1 auto;
+    flex: 0 1 240px;
+    min-width: 190px;
+  }
+
+  .category-filter :global(.cp-root) {
+    width: 100%;
   }
 
   .toolbar-menu-wrap,
@@ -751,30 +813,30 @@
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
-    z-index: 20;
-    background: var(--color-base-100);
-    border: 1px solid var(--color-base-300);
-    border-radius: 10px;
-    padding: 8px;
+    z-index: 30;
+    min-width: 210px;
     display: flex;
     flex-direction: column;
     gap: 2px;
-    min-width: 190px;
-    box-shadow: 0 8px 24px color-mix(in oklch, black 16%, transparent);
+    padding: 6px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    box-shadow: var(--app-shadow-pop);
   }
 
   .toolbar-menu-item,
   .columns-menu-item {
-    display: grid;
-    grid-template-columns: 16px 1fr;
+    display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 9px;
     padding: 7px 8px;
     border-radius: 6px;
     cursor: pointer;
-    font-size: 0.88rem;
-    line-height: 1.2;
+    font-size: 0.8125rem;
+    line-height: 1.3;
     color: var(--color-base-content);
+    transition: background-color var(--duration-fast) var(--ease-out-soft);
   }
 
   .toolbar-menu-item input[type="checkbox"],
@@ -789,55 +851,95 @@
 
   .toolbar-menu-item:hover,
   .columns-menu-item:hover {
-    background: var(--color-base-200);
+    background: var(--app-soft-primary);
   }
 
-  /* Results */
-  .results-summary {
+  /* Loading / empty states */
+  .catalog-state {
     display: flex;
     align-items: center;
+    justify-content: center;
+    padding: 28px 16px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    box-shadow: var(--app-shadow-card);
+    color: var(--app-muted);
+    font-size: 0.8125rem;
+  }
+
+  .empty-state {
+    padding: 4px 0;
+  }
+
+  .results-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
-    color: color-mix(in oklch, var(--color-base-content) 70%, transparent);
-    font-size: 0.82rem;
-    margin-bottom: 8px;
+    margin: 0 0 10px;
+    color: var(--app-muted);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .results-summary > span:first-child {
+    color: var(--color-base-content);
+    font-weight: 600;
   }
 
   .results-filter {
-    color: color-mix(in oklch, var(--color-base-content) 75%, transparent);
+    color: var(--app-muted);
+  }
+
+  .catalog-card {
+    overflow: hidden;
+    background: var(--color-base-100);
   }
 
   .product-row {
     cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-out-soft);
   }
 
   .product-row:hover {
-    background: color-mix(in oklch, var(--color-base-200) 70%, transparent);
+    background: var(--color-base-200);
   }
 
   .product-row.archived {
-    opacity: 0.65;
-    background: color-mix(in oklch, var(--color-base-200) 90%, transparent);
+    background: var(--color-base-200);
+  }
+
+  .product-row.archived .product-link {
+    color: var(--app-muted);
   }
 
   .product-row.retired {
-    opacity: 0.9;
-    background: color-mix(in oklch, var(--color-warning) 12%, transparent);
-    border-left: 4px solid color-mix(in oklch, var(--color-warning) 70%, transparent);
+    background: var(--app-soft-warning);
+  }
+
+  .product-row.retired td:first-child {
+    box-shadow: inset 4px 0 0 var(--color-warning);
   }
 
   .product-row.highlighted {
-    animation: product-row-highlight 1.2s ease-out;
+    animation: product-row-highlight calc(var(--duration-slow) * 5)
+      var(--ease-out-soft);
   }
 
   @keyframes product-row-highlight {
     0%,
     100% {
-      background: inherit;
+      background-color: inherit;
       box-shadow: none;
     }
     20%,
     65% {
-      background: color-mix(in oklch, var(--color-primary) 18%, var(--color-base-100));
+      background-color: color-mix(
+        in oklch,
+        var(--color-primary) 14%,
+        var(--color-base-100)
+      );
       box-shadow: inset 4px 0 0 var(--color-primary);
     }
   }
@@ -845,7 +947,11 @@
   @media (prefers-reduced-motion: reduce) {
     .product-row.highlighted {
       animation: none;
-      background: color-mix(in oklch, var(--color-primary) 14%, var(--color-base-100));
+      background-color: color-mix(
+        in oklch,
+        var(--color-primary) 14%,
+        var(--color-base-100)
+      );
       box-shadow: inset 4px 0 0 var(--color-primary);
     }
   }
@@ -856,66 +962,62 @@
   }
 
   .product-link {
-    background: none;
-    border: none;
+    border: 0;
     padding: 0;
-    color: var(--color-primary);
+    background: none;
+    color: var(--color-base-content);
     cursor: pointer;
     font: inherit;
+    font-weight: 600;
     text-align: left;
+    transition: color var(--duration-fast) var(--ease-out-soft);
   }
 
   .product-link:hover {
+    color: var(--color-primary);
     text-decoration: underline;
   }
 
   .cell-mono {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.85rem;
-    color: color-mix(in oklch, var(--color-base-content) 75%, transparent);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--app-muted);
   }
 
-  /* Panel */
+  /* Panels */
   .panel {
-    background: var(--color-base-100);
+    padding: 20px 22px;
     border: 1px solid var(--color-base-300);
-    border-radius: 10px;
-    padding: 24px;
-  }
-
-  /* Local buttons (kept for markup compatibility; tokens now drive colour) */
-  .btn-primary {
-    background: var(--color-primary);
-    color: var(--color-primary-content);
-    border: none;
-    border-radius: 6px;
-    padding: 8px 16px;
-    font-size: 0.9rem;
-    cursor: pointer;
-    font-family: inherit;
-  }
-
-  .btn-primary:hover {
-    background: color-mix(in oklch, var(--color-primary) 88%, black);
-  }
-
-  .btn-secondary {
+    border-radius: var(--radius-box);
     background: var(--color-base-100);
-    color: var(--color-base-content);
-    border: 1px solid var(--color-base-300);
-    border-radius: 6px;
-    padding: 8px 16px;
-    font-size: 0.9rem;
-    cursor: pointer;
-    font-family: inherit;
+    box-shadow: var(--app-shadow-card);
   }
 
-  .btn-secondary:hover {
-    background: var(--color-base-200);
+  .panel-form {
+    max-width: 680px;
   }
 
-  .btn-small {
-    padding: 5px 12px;
-    font-size: 0.82rem;
+  .panel-detail {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  @media (max-width: 760px) {
+    .category-filter {
+      flex-basis: 100%;
+      min-width: 0;
+    }
+
+    .panel {
+      padding: 16px;
+    }
+
+    .panel-detail {
+      padding: 0;
+    }
   }
 </style>

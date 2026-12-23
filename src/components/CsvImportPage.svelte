@@ -1,33 +1,11 @@
 <!--
-  CsvImportPage.svelte — CSV import stage machine (PR 8b forms +
-  PR 9a tables of caduxo-daisyui-redesign).
+  CsvImportPage.svelte — CSV import stage machine (select → mapping → preview → result).
 
-  Migration to shared UI primitives:
-    - Button.svelte for every stage button (select file / choose
-      different / import / import another).
-    - Alert.svelte for the error banner (`.error-banner`) and the
-      tip box (`.hint-box` → info variant).
-    - DaisyUI `radio radio-primary radio-sm` wrappers for the
-      conflict-strategy radios (native <input> stays in the DOM for
-      form semantics).
-    - The action-card clickable surface (`.action-card.primary` +
-      `.action-card.info`) becomes a Card.svelte clickable surface
-      with DaisyUI primitives.
-    - Table.svelte (zebra, scrollable) hosts the per-row preview +
-      import-log tables; numeric column alignment uses the `num`
-      utility. The row-tint classes (`.badge-ok` / `.badge-warn` /
-      `.badge-error`) preserve their bespoke colour mapping because
-      the canonical CSV-import UX expects per-status row tinting
-      that DaisyUI’s table-zebra alone does not provide.
-
-  Tailwind classes referenced here (for the JIT scanner):
-    btn btn-primary btn-secondary btn-ghost btn-sm
-    card card-body bg-base-100 bg-base-200
-    alert alert-error alert-info alert-warning alert-success alert-soft
-    radio radio-primary radio-sm
-    table table-zebra
-    overflow-x-auto
-    flex items-center gap-2
+  Visual slice for the unified Caduxo artboard (design/caduxo-next/04):
+  page header rhythm, split panel cards, summary lists, table/banner chrome
+  and soft semantic tints from the shared tokens. All production CSV
+  stages, conflict strategies, mapping fields, backend calls and error
+  handling are preserved.
 -->
 <script lang="ts">
   import {
@@ -142,6 +120,7 @@
     requiredFieldSku: "required_field_sku",
     requiredFieldDescription: "required_field_description",
     skuAlreadyExists: "sku_already_exists",
+    barcodeAlreadyAttached: "barcode_already_attached",
     skuConflictManual: "sku_conflict_manual",
     barcodeBelongsToOtherProduct: "barcode_belongs_to_other_product",
     barcodeConflictManual: "barcode_conflict_manual",
@@ -172,6 +151,10 @@
         return $LL.csvImport.reasonCodes.skuAlreadyExists({
           sku: ctx.sku ?? "",
         });
+      case REASON_CODES.barcodeAlreadyAttached:
+        return $LL.csvImport.reasonCodes.barcodeAlreadyAttached({
+          sku: ctx.sku ?? "",
+        });
       case REASON_CODES.skuConflictManual:
         return $LL.csvImport.reasonCodes.skuConflictManual();
       case REASON_CODES.barcodeBelongsToOtherProduct:
@@ -199,6 +182,8 @@
     if (status.kind === "ok") return { label: $LL.csvImport.badge.ok(), cls: "badge-ok" };
     if (status.kind === "duplicate_sku") return { label: $LL.csvImport.badge.dupSku(), cls: "badge-warn" };
     if (status.kind === "duplicate_barcode") return { label: $LL.csvImport.badge.dupBarcode(), cls: "badge-warn" };
+    if (status.kind === "attach_barcode") return { label: $LL.csvImport.badge.attach(), cls: "badge-info" };
+    if (status.kind === "barcode_already_attached") return { label: $LL.csvImport.badge.alreadyAttached(), cls: "badge-ok" };
     if (status.kind === "missing_required") return { label: $LL.csvImport.badge.missing(), cls: "badge-error" };
     if (status.kind === "invalid") return { label: $LL.csvImport.badge.invalid(), cls: "badge-error" };
     if (status.kind === "unknown_unit") return { label: $LL.csvImport.badge.unknownUnit(), cls: "badge-warn" };
@@ -210,6 +195,7 @@
   function outcomeBadge(outcome: CsvImportRowOutcome): { label: string; cls: string } {
     if (outcome.action === "created") return { label: $LL.csvImport.actions.created(), cls: "badge-ok" };
     if (outcome.action === "updated") return { label: $LL.csvImport.actions.updated(), cls: "badge-info" };
+    if (outcome.action === "attached") return { label: $LL.csvImport.actions.attached(), cls: "badge-info" };
     if (outcome.action === "skipped") return { label: $LL.csvImport.actions.skipped(), cls: "badge-warn" };
     if (outcome.action === "invalid") return { label: $LL.csvImport.actions.invalid(), cls: "badge-error" };
     return { label: "?", cls: "badge-error" };
@@ -231,6 +217,7 @@
     }
     if (outcome.action === "created") return $LL.csvImport.actions.skuCreated({ sku: outcome.sku });
     if (outcome.action === "updated") return $LL.csvImport.actions.skuUpdated({ sku: outcome.sku });
+    if (outcome.action === "attached") return $LL.csvImport.actions.skuAttached({ sku: outcome.sku });
     return "";
   }
 
@@ -241,6 +228,14 @@
     }
     if (status.kind === "duplicate_barcode") {
       return $LL.csvImport.detailRow.barcodeBelongsToOther({ bc: status.existing_barcode });
+    }
+    if (status.kind === "attach_barcode") {
+      return status.existing_product_id
+        ? $LL.csvImport.detailRow.attachToExisting({ sku: status.existing_sku })
+        : $LL.csvImport.detailRow.attachToNew({ sku: status.existing_sku });
+    }
+    if (status.kind === "barcode_already_attached") {
+      return $LL.csvImport.detailRow.barcodeAlreadyAttached({ sku: status.existing_sku });
     }
     if (status.kind === "missing_required") {
       return $LL.csvImport.detailRow.missingField({ field: status.field });
@@ -292,48 +287,92 @@
           dupSku: stage.preview.duplicate_sku_count,
           dupBc: stage.preview.duplicate_barcode_count,
           missing: stage.preview.missing_required_count,
+          create: stage.preview.create_product_count ?? 0,
+          attach: stage.preview.attach_barcode_count ?? 0,
+          already: stage.preview.already_attached_count ?? 0,
           releasedSku: (stage.preview as { released_sku_count?: number }).released_sku_count ?? 0,
           releasedBc: (stage.preview as { released_barcode_count?: number }).released_barcode_count ?? 0,
         }
-      : { total: 0, valid: 0, dupSku: 0, dupBc: 0, missing: 0, releasedSku: 0, releasedBc: 0 };
+      : {
+          total: 0,
+          valid: 0,
+          dupSku: 0,
+          dupBc: 0,
+          missing: 0,
+          create: 0,
+          attach: 0,
+          already: 0,
+          releasedSku: 0,
+          releasedBc: 0,
+        };
+
+  function importButtonLabel(counts: { create: number; attach: number }): string {
+    if (counts.create > 0 && counts.attach > 0) {
+      return $LL.csvImport.importButtonMixed({
+        create: counts.create,
+        attach: counts.attach,
+      });
+    }
+    if (counts.attach > 0) {
+      return counts.attach === 1
+        ? $LL.csvImport.importButtonAttach({ n: counts.attach })
+        : $LL.csvImport.importButtonAttach_plural({ n: counts.attach });
+    }
+    return counts.create === 1
+      ? $LL.csvImport.importButtonCreate({ n: counts.create })
+      : $LL.csvImport.importButtonCreate_plural({ n: counts.create });
+  }
 </script>
 
-<!-- ── Stage: Select file ─────────────────────────────────────────────────── -->
-{#if stage.name === "select"}
-  <div class="page">
-    <div class="page-header">
-      <h1>{$LL.csvImport.pageTitle()}</h1>
-      <p class="page-desc">
-        {$LL.csvImport.selectFileDesc()}
-      </p>
-    </div>
+<!-- ── Stage: Select file (also visible behind the mapping dialog) ───────── -->
+{#if stage.name === "select" || stage.name === "mapping"}
+  <div class="page page-shell">
+    <header class="page-header page-shell-header">
+      <div class="heading-copy">
+        <p class="page-shell-eyebrow">{$LL.nav.import()}</p>
+        <h1 class="page-shell-title">{$LL.csvImport.pageTitle()}</h1>
+        <p class="page-shell-subtitle">{$LL.csvImport.selectFileDesc()}</p>
+      </div>
+    </header>
 
     {#if errorMsg}
-      <Alert variant="error">{errorMsg}</Alert>
+      <div class="messages">
+        <Alert variant="error">{errorMsg}</Alert>
+      </div>
     {/if}
 
     <div class="action-cards">
       <button
         type="button"
-        class="action-card action-card-primary"
+        class="action-card action-card-primary surface-card"
         onclick={selectAndPreview}
       >
         <span class="card-icon" aria-hidden="true">
           <Icon name="document-arrow-up" size="lg" />
         </span>
-        <span class="card-title">{$LL.csvImport.selectFile()}</span>
-        <span class="card-desc">{$LL.csvImport.selectFileAction()}</span>
+        <span class="card-copy">
+          <span class="card-title">{$LL.csvImport.selectFile()}</span>
+          <span class="card-desc">{$LL.csvImport.selectFileAction()}</span>
+        </span>
       </button>
 
-      <div class="action-card action-card-info">
+      <div class="action-card action-card-info surface-card">
         <span class="card-icon" aria-hidden="true">
           <Icon name="information-circle" size="lg" />
         </span>
-        <span class="card-title">{$LL.csvImport.expectedColumns()}</span>
-        <span class="card-desc">
-          {$LL.csvImport.required()}: <code>sku</code>, <code>description</code><br />
-          {$LL.csvImport.optional()}: <code>barcode</code>, <code>category</code>,
-          <code>unit</code>, <code>alert_days_before</code>, <code>notes</code>
+        <span class="card-copy">
+          <span class="card-title">{$LL.csvImport.expectedColumns()}</span>
+          <span class="card-desc">
+            {$LL.csvImport.required()}: <code>sku</code>, <code>description</code><br />
+            {$LL.csvImport.optional()}: <code>primary_barcode</code> / <code>barcode</code>,
+            <code>additional_barcodes</code>
+            (<code>a;b</code> &rarr; <code>[a,b]</code>,
+            <code>a\;b</code> &rarr; <code>[a;b]</code>,
+            <code>a\\b</code> &rarr; <code>[a\b]</code>),
+            <code>category</code>, <code>unit</code>, <code>alert_days_before</code>, <code>notes</code>
+            <br />
+            {$LL.csvImport.repeatSkuHint()}
+          </span>
         </span>
       </div>
     </div>
@@ -345,488 +384,686 @@
     </div>
   </div>
 
-<!-- ── Stage: Column mapping ─────────────────────────────────────────────── -->
-{:else if stage.name === "mapping"}
-  <ColumnMapper
-    headers={stage.headers}
-    initialMapping={stage.mapping}
-    onApply={handleMappingConfirm}
-    onCancel={() => (stage = { name: "select" })}
-  />
-
 <!-- ── Stage: Preview ────────────────────────────────────────────────────── -->
 {:else if stage.name === "preview"}
   {@const counts = previewCounts}
   {@const preview = stage.preview}
-  <div class="page">
-    <div class="page-header">
-      <h1>{$LL.csvImport.importPreview()}</h1>
-      <div class="header-actions">
-        <Button variant="secondary" size="sm" onclick={() => selectAndPreview()}>
+  <div class="page page-shell">
+    <header class="page-header page-shell-header">
+      <div class="heading-copy">
+        <p class="page-shell-eyebrow">{$LL.nav.import()}</p>
+        <h1 class="page-shell-title">{$LL.csvImport.importPreview()}</h1>
+      </div>
+      <div class="page-shell-actions">
+        <Button variant="outline" size="sm" onclick={() => selectAndPreview()}>
           {$LL.csvImport.chooseDifferentFile()}
         </Button>
       </div>
-    </div>
+    </header>
 
     {#if errorMsg}
-      <Alert variant="error">{errorMsg}</Alert>
+      <div class="messages">
+        <Alert variant="error">{errorMsg}</Alert>
+      </div>
     {/if}
 
-    <!-- Summary cards -->
-    <div class="summary-cards">
-      <div class="summary-card">
-        <span class="summary-num">{counts.total}</span>
-        <span class="summary-label">{$LL.csvImport.totalRows()}</span>
-      </div>
-      <div class="summary-card ok">
-        <span class="summary-num">{counts.valid}</span>
-        <span class="summary-label">{$LL.csvImport.valid()}</span>
-      </div>
-      {#if counts.dupSku > 0}
-        <div class="summary-card warn">
-          <span class="summary-num">{counts.dupSku}</span>
-          <span class="summary-label">{$LL.csvImport.duplicates.sku()}</span>
-        </div>
-      {/if}
-      {#if counts.dupBc > 0}
-        <div class="summary-card warn">
-          <span class="summary-num">{counts.dupBc}</span>
-          <span class="summary-label">{$LL.csvImport.duplicates.barcode()}</span>
-        </div>
-      {/if}
-      {#if counts.missing > 0}
-        <div class="summary-card error">
-          <span class="summary-num">{counts.missing}</span>
-          <span class="summary-label">{$LL.csvImport.missing()}</span>
-        </div>
-      {/if}
-      {#if counts.releasedSku > 0}
-        <div class="summary-card ok">
-          <span class="summary-num">{counts.releasedSku}</span>
-          <span class="summary-label">{$LL.csvImport.releasedSku?.() ?? "Released SKU"}</span>
-        </div>
-      {/if}
-      {#if counts.releasedBc > 0}
-        <div class="summary-card ok">
-          <span class="summary-num">{counts.releasedBc}</span>
-          <span class="summary-label">{$LL.csvImport.releasedBarcode?.() ?? "Released BC"}</span>
-        </div>
-      {/if}
-    </div>
-
-    <!-- Conflict strategy -->
-    <section class="section">
-      <h2>{$LL.csvImport.conflictStrategy()}</h2>
-      <div class="strategy-cards">
-        {#each strategies as s}
-          <label class="strategy-card" class:selected={selectedStrategy === s.value}>
-            <input
-              type="radio"
-              class="radio radio-primary radio-sm"
-              name="strategy"
-              value={s.value}
-              bind:group={selectedStrategy}
-            />
-            <span class="strategy-label">{s.label}</span>
-            <span class="strategy-desc">{s.desc}</span>
-          </label>
-        {/each}
-      </div>
-    </section>
-
-    <!-- Row detail table -->
-    {#if preview.rows.length > 0}
-      <section class="section">
-        <h2>{$LL.csvImport.rowDetails()}</h2>
-        <Table zebra scrollable aria-label={$LL.csvImport.rowDetails()}>
-          {#snippet head()}
-            <tr>
-              <th>#</th>
-              <th>{$LL.csvImport.sku()}</th>
-              <th>{$LL.csvImport.description()}</th>
-              <th>{$LL.csvImport.barcode()}</th>
-              <th>{$LL.csvImport.status()}</th>
-              <th>{$LL.csvImport.detail()}</th>
-            </tr>
-          {/snippet}
-          {#snippet body()}
-            {#each preview.rows as row}
-              {@const badge = rowBadge(row.status)}
-              {@const detailMsg = rowDetailMessage(row)}
-              <tr class={badge.cls}>
-                <td class="row-num">{row.row_index}</td>
-                <td class="cell-mono">{row.sku ?? "—"}</td>
-                <td>{row.description ?? "—"}</td>
-                <td class="cell-mono cell-muted">{row.barcode ?? "—"}</td>
-                <td><span class="badge {badge.cls}">{badge.label}</span></td>
-                <td class="detail-cell">{@html detailMsg}</td>
-              </tr>
+    <div class="import-grid">
+      <div class="import-main">
+        <!-- Conflict strategy -->
+        <section class="surface-card panel-card" aria-labelledby="strategy-title">
+          <header class="panel-head">
+            <h2 id="strategy-title">{$LL.csvImport.conflictStrategy()}</h2>
+          </header>
+          <div class="strategy-cards">
+            {#each strategies as s}
+              <label class="strategy-card" class:selected={selectedStrategy === s.value}>
+                <input
+                  type="radio"
+                  class="radio radio-primary radio-sm"
+                  name="strategy"
+                  value={s.value}
+                  bind:group={selectedStrategy}
+                />
+                <span class="strategy-copy">
+                  <span class="strategy-label">{s.label}</span>
+                  <span class="strategy-desc">{s.desc}</span>
+                </span>
+              </label>
             {/each}
-          {/snippet}
-        </Table>
-      </section>
-    {/if}
+          </div>
+        </section>
 
-    <!-- Import button -->
-    <div class="import-actions">
-      <Button
-        variant="primary"
-        size="md"
-        disabled={importingCommit || counts.valid === 0}
-        loading={importingCommit}
-        onclick={handleImport}
-      >
-        {importingCommit ? $LL.csvImport.importing() : $LL.csvImport.importButton({ n: counts.valid })}
-      </Button>
+        <!-- Row detail table -->
+        {#if preview.rows.length > 0}
+          <section class="surface-card panel-card table-card" aria-labelledby="preview-rows-title">
+            <header class="panel-head">
+              <h2 id="preview-rows-title">{$LL.csvImport.rowDetails()}</h2>
+            </header>
+            <Table zebra scrollable size="dense" aria-label={$LL.csvImport.rowDetails()}>
+              {#snippet head()}
+                <tr>
+                  <th>#</th>
+                  <th>{$LL.csvImport.sku()}</th>
+                  <th>{$LL.csvImport.description()}</th>
+                  <th>{$LL.csvImport.barcode()}</th>
+                  <th>{$LL.csvImport.status()}</th>
+                  <th>{$LL.csvImport.detail()}</th>
+                </tr>
+              {/snippet}
+              {#snippet body()}
+                {#each preview.rows as row}
+                  {@const badge = rowBadge(row.status)}
+                  {@const detailMsg = rowDetailMessage(row)}
+                  <tr class={badge.cls}>
+                    <td class="row-num num">{row.row_index}</td>
+                    <td class="cell-mono">{row.sku ?? "—"}</td>
+                    <td>{row.description ?? "—"}</td>
+                    <td class="cell-mono cell-muted">
+                      {#if row.barcode || (row.additional_barcodes ?? []).length > 0}
+                        {#if row.barcode}<div>{row.barcode}</div>{/if}
+                        {#each (row.additional_barcodes ?? []) as extra}
+                          <div>{extra}</div>
+                        {/each}
+                      {:else}
+                        —
+                      {/if}
+                    </td>
+                    <td><span class="badge {badge.cls}">{badge.label}</span></td>
+                    <td class="detail-cell">{@html detailMsg}</td>
+                  </tr>
+                {/each}
+              {/snippet}
+            </Table>
+          </section>
+        {/if}
+      </div>
+
+      <!-- Summary + import action -->
+      <aside class="import-side">
+        <section class="surface-card panel-card summary-card" aria-labelledby="summary-title">
+          <header class="panel-head">
+            <h2 id="summary-title">{$LL.csvImport.importPreview()}</h2>
+          </header>
+          <ul class="summary-list">
+            <li>
+              <span>{$LL.csvImport.totalRows()}</span>
+              <strong>{counts.total}</strong>
+            </li>
+            <li class="summary-ok">
+              <span>{$LL.csvImport.valid()}</span>
+              <strong>{counts.valid}</strong>
+            </li>
+            <li class="summary-info">
+              <span>{$LL.csvImport.productsToCreate()}</span>
+              <strong>{counts.create}</strong>
+            </li>
+            <li class="summary-info">
+              <span>{$LL.csvImport.barcodesToAttach()}</span>
+              <strong>{counts.attach}</strong>
+            </li>
+            {#if counts.already > 0}
+              <li class="summary-ok">
+                <span>{$LL.csvImport.alreadyAttached()}</span>
+                <strong>{counts.already}</strong>
+              </li>
+            {/if}
+            {#if counts.dupSku > 0}
+              <li class="summary-warn">
+                <span>{$LL.csvImport.duplicates.sku()}</span>
+                <strong>{counts.dupSku}</strong>
+              </li>
+            {/if}
+            {#if counts.dupBc > 0}
+              <li class="summary-warn">
+                <span>{$LL.csvImport.duplicates.barcode()}</span>
+                <strong>{counts.dupBc}</strong>
+              </li>
+            {/if}
+            {#if counts.missing > 0}
+              <li class="summary-error">
+                <span>{$LL.csvImport.missing()}</span>
+                <strong>{counts.missing}</strong>
+              </li>
+            {/if}
+            {#if counts.releasedSku > 0}
+              <li class="summary-ok">
+                <span>{$LL.csvImport.releasedSku?.() ?? "Released SKU"}</span>
+                <strong>{counts.releasedSku}</strong>
+              </li>
+            {/if}
+            {#if counts.releasedBc > 0}
+              <li class="summary-ok">
+                <span>{$LL.csvImport.releasedBarcode?.() ?? "Released BC"}</span>
+                <strong>{counts.releasedBc}</strong>
+              </li>
+            {/if}
+          </ul>
+          <div class="summary-actions">
+            <Button
+              variant="primary"
+              size="md"
+              disabled={importingCommit || counts.create + counts.attach === 0}
+              loading={importingCommit}
+              onclick={handleImport}
+            >
+              {importingCommit ? $LL.csvImport.importing() : importButtonLabel(counts)}
+            </Button>
+          </div>
+        </section>
+      </aside>
     </div>
   </div>
 
 <!-- ── Stage: Result ────────────────────────────────────────────────────── -->
 {:else if stage.name === "result"}
   {@const result = stage.result}
-  <div class="page">
-    <div class="page-header">
-      <h1>{$LL.csvImport.importComplete()}</h1>
-    </div>
+  <div class="page page-shell">
+    <header class="page-header page-shell-header">
+      <div class="heading-copy">
+        <p class="page-shell-eyebrow">{$LL.nav.import()}</p>
+        <h1 class="page-shell-title">{$LL.csvImport.importComplete()}</h1>
+      </div>
+    </header>
 
     {#if errorMsg}
-      <Alert variant="error">{errorMsg}</Alert>
-    {/if}
-
-    <div class="result-cards">
-      <div class="result-card ok">
-        <span class="result-num">{result.created}</span>
-        <span class="result-label">{$LL.csvImport.created()}</span>
+      <div class="messages">
+        <Alert variant="error">{errorMsg}</Alert>
       </div>
-      {#if stage.strategy === "update" && result.updated > 0}
-        <div class="result-card info">
-          <span class="result-num">{result.updated}</span>
-          <span class="result-label">{$LL.csvImport.updated()}</span>
-        </div>
-      {/if}
-      {#if result.skipped > 0}
-        <div class="result-card warn">
-          <span class="result-num">{result.skipped}</span>
-          <span class="result-label">{$LL.csvImport.skipped()}</span>
-        </div>
-      {/if}
-      {#if result.invalid > 0}
-        <div class="result-card error">
-          <span class="result-num">{result.invalid}</span>
-          <span class="result-label">{$LL.csvImport.invalid()}</span>
-        </div>
-      {/if}
-    </div>
-
-    {#if result.rows.length > 0}
-      <section class="section">
-        <h2>{$LL.csvImport.importLog()}</h2>
-        <Table zebra scrollable aria-label={$LL.csvImport.importLog()}>
-          {#snippet head()}
-            <tr>
-              <th>#</th>
-              <th>{$LL.csvImport.sku()}</th>
-              <th>{$LL.csvImport.description()}</th>
-              <th>{$LL.csvImport.barcode()}</th>
-              <th>{$LL.csvImport.status()}</th>
-              <th>{$LL.csvImport.detail()}</th>
-            </tr>
-          {/snippet}
-          {#snippet body()}
-            {#each result.rows as row}
-              {@const badge = outcomeBadge(row.outcome)}
-              <tr class={badge.cls}>
-                <td class="row-num">{row.row_index}</td>
-                <td class="cell-mono">{row.sku || "—"}</td>
-                <td>{row.description || "—"}</td>
-                <td class="cell-mono cell-muted">{row.barcode || "—"}</td>
-                <td><span class="badge {badge.cls}">{badge.label}</span></td>
-                <td class="detail-cell">{outcomeReason(row)}</td>
-              </tr>
-            {/each}
-          {/snippet}
-        </Table>
-      </section>
     {/if}
 
-    <div class="import-actions">
-      <Button variant="secondary" size="md" onclick={() => (stage = { name: "select" })}>
-        {$LL.csvImport.importAnotherFile()}
-      </Button>
+    <div class="import-grid">
+      <div class="import-main">
+        {#if result.rows.length > 0}
+          <section class="surface-card panel-card table-card" aria-labelledby="import-log-title">
+            <header class="panel-head">
+              <h2 id="import-log-title">{$LL.csvImport.importLog()}</h2>
+            </header>
+            <Table zebra scrollable size="dense" aria-label={$LL.csvImport.importLog()}>
+              {#snippet head()}
+                <tr>
+                  <th>#</th>
+                  <th>{$LL.csvImport.sku()}</th>
+                  <th>{$LL.csvImport.description()}</th>
+                  <th>{$LL.csvImport.barcode()}</th>
+                  <th>{$LL.csvImport.status()}</th>
+                  <th>{$LL.csvImport.detail()}</th>
+                </tr>
+              {/snippet}
+              {#snippet body()}
+                {#each result.rows as row}
+                  {@const badge = outcomeBadge(row.outcome)}
+                  <tr class={badge.cls}>
+                    <td class="row-num num">{row.row_index}</td>
+                    <td class="cell-mono">{row.sku || "—"}</td>
+                    <td>{row.description || "—"}</td>
+                    <td class="cell-mono cell-muted">{row.barcode || "—"}</td>
+                    <td><span class="badge {badge.cls}">{badge.label}</span></td>
+                    <td class="detail-cell">{outcomeReason(row)}</td>
+                  </tr>
+                {/each}
+              {/snippet}
+            </Table>
+          </section>
+        {/if}
+      </div>
+
+      <aside class="import-side">
+        <section class="surface-card panel-card summary-card" aria-labelledby="result-summary-title">
+          <header class="panel-head">
+            <h2 id="result-summary-title">{$LL.csvImport.importComplete()}</h2>
+          </header>
+          <ul class="summary-list">
+            <li class="summary-ok">
+              <span>{$LL.csvImport.created()}</span>
+              <strong>{result.created}</strong>
+            </li>
+            {#if result.attached > 0}
+              <li class="summary-info">
+                <span>{$LL.csvImport.attached()}</span>
+                <strong>{result.attached}</strong>
+              </li>
+            {/if}
+            {#if stage.strategy === "update" && result.updated > 0}
+              <li class="summary-info">
+                <span>{$LL.csvImport.updated()}</span>
+                <strong>{result.updated}</strong>
+              </li>
+            {/if}
+            {#if result.skipped > 0}
+              <li class="summary-warn">
+                <span>{$LL.csvImport.skipped()}</span>
+                <strong>{result.skipped}</strong>
+              </li>
+            {/if}
+            {#if result.invalid > 0}
+              <li class="summary-error">
+                <span>{$LL.csvImport.invalid()}</span>
+                <strong>{result.invalid}</strong>
+              </li>
+            {/if}
+          </ul>
+          <div class="summary-actions">
+            <Button variant="outline" size="md" onclick={() => (stage = { name: "select" })}>
+              {$LL.csvImport.importAnotherFile()}
+            </Button>
+          </div>
+        </section>
+      </aside>
     </div>
   </div>
 {/if}
 
+{#if stage.name === "mapping"}
+  <ColumnMapper
+    headers={stage.headers}
+    initialMapping={stage.mapping}
+    onApply={handleMappingConfirm}
+    onCancel={() => (stage = { name: "select" })}
+  />
+{/if}
+
 <style>
   .page {
-    padding: 24px;
-    max-width: 960px;
-    margin: 0 auto;
+    animation: page-in var(--duration-base) var(--ease-out-soft);
   }
 
-  .page-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin-bottom: 20px;
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
   }
 
-  .page-header h1 {
-    margin: 0;
-    font-size: 1.4rem;
-    color: var(--color-base-content);
+  @media (prefers-reduced-motion: reduce) {
+    .page {
+      animation: none;
+    }
   }
 
-  .page-desc {
-    margin: 6px 0 0;
-    color: var(--color-secondary);
-    font-size: 0.875rem;
+  .heading-copy {
+    min-width: 0;
   }
 
-  .header-actions {
-    display: flex;
-    gap: 8px;
+  .messages {
+    margin-bottom: 14px;
   }
+
+  /* ── Select stage ──────────────────────────────────────────────────────── */
 
   .action-cards {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
     gap: 16px;
-    flex-wrap: wrap;
-    margin-bottom: 20px;
+    margin-bottom: 16px;
   }
 
   .action-card {
-    background: var(--color-base-100);
-    border: 1px solid color-mix(in oklch, var(--color-base-300) 70%, transparent);
-    border-radius: 10px;
-    padding: 18px 20px;
     display: flex;
-    flex-direction: column;
-    gap: 6px;
-    cursor: pointer;
-    min-width: 220px;
-    font-family: inherit;
-    text-align: left;
-    transition: box-shadow 0.15s, border-color 0.15s;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 18px 20px;
+    min-width: 0;
     color: var(--color-base-content);
+    font: inherit;
+    text-align: left;
+  }
+
+  button.action-card {
+    appearance: none;
+    cursor: pointer;
+    transition:
+      border-color var(--duration-fast) var(--ease-out-soft),
+      background-color var(--duration-fast) var(--ease-out-soft),
+      box-shadow var(--duration-fast) var(--ease-out-soft);
   }
 
   .action-card-primary {
-    border-color: var(--color-primary);
-    background: color-mix(in oklch, var(--color-primary) 6%, var(--color-base-100));
+    background: var(--app-soft-primary);
+    border-color: color-mix(in oklch, var(--color-primary) 38%, var(--color-base-300));
   }
 
   .action-card-primary:hover {
-    box-shadow: 0 2px 12px color-mix(in oklch, var(--color-primary) 22%, transparent);
+    border-color: var(--color-primary);
+    box-shadow: var(--app-shadow-focus);
+  }
+
+  .action-card-primary:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
   }
 
   .action-card-info {
-    background: color-mix(in oklch, var(--color-base-200) 70%, transparent);
-    color: var(--color-secondary);
+    background: var(--color-base-100);
   }
 
   .card-icon {
-    font-size: 1.4rem;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    flex: none;
+    border-radius: var(--radius-field);
+    background: var(--color-base-200);
+    color: var(--color-primary);
+  }
+
+  .action-card-primary .card-icon {
+    background: var(--color-base-100);
+  }
+
+  .card-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
   }
 
   .card-title {
-    font-weight: 600;
-    font-size: 0.95rem;
+    font-size: 0.9375rem;
+    font-weight: 700;
     color: var(--color-base-content);
-  }
-
-  .action-card-info .card-title {
-    color: var(--color-secondary);
   }
 
   .card-desc {
-    font-size: 0.8rem;
-    color: var(--color-secondary);
-    line-height: 1.5;
+    font-size: 0.8125rem;
+    line-height: 1.55;
+    color: var(--app-muted);
+  }
+
+  .card-desc code {
+    font-family: var(--font-mono);
+    font-size: 0.85em;
   }
 
   .banner-stack {
-    margin-bottom: 20px;
+    margin-bottom: 16px;
   }
 
-  /* Summary cards */
-  .summary-cards,
-  .result-cards {
-    display: flex;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin-bottom: 24px;
+  /* ── Preview / result panels ──────────────────────────────────────────── */
+
+  .import-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+    gap: 16px;
+    align-items: start;
   }
 
-  .summary-card,
-  .result-card {
-    background: var(--color-base-100);
-    border: 1px solid color-mix(in oklch, var(--color-base-300) 70%, transparent);
-    border-radius: 10px;
-    padding: 14px 20px;
+  .import-main {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    min-width: 90px;
+    gap: 16px;
+    min-width: 0;
   }
 
-  .summary-card.ok,
-  .result-card.ok {
-    border-color: color-mix(in oklch, var(--color-success) 50%, transparent);
-    background: color-mix(in oklch, var(--color-success) 8%, transparent);
+  .import-side {
+    min-width: 0;
   }
 
-  .summary-card.warn,
-  .result-card.warn {
-    border-color: color-mix(in oklch, var(--color-warning) 50%, transparent);
-    background: color-mix(in oklch, var(--color-warning) 10%, transparent);
+  .panel-card {
+    overflow: hidden;
+    min-width: 0;
   }
 
-  .summary-card.error,
-  .result-card.error {
-    border-color: color-mix(in oklch, var(--color-error) 50%, transparent);
-    background: color-mix(in oklch, var(--color-error) 8%, transparent);
-  }
-
-  .result-card.info {
-    border-color: color-mix(in oklch, var(--color-info) 50%, transparent);
-    background: color-mix(in oklch, var(--color-info) 8%, transparent);
-  }
-
-  .summary-num,
-  .result-num {
-    font-size: 1.8rem;
-    font-weight: 700;
-    line-height: 1;
-    color: var(--color-base-content);
-  }
-
-  .summary-label,
-  .result-label {
-    font-size: 0.75rem;
-    color: var(--color-secondary);
-    margin-top: 4px;
-  }
-
-  /* Sections */
-  .section {
-    margin-bottom: 24px;
-  }
-
-  .section h2 {
-    font-size: 1rem;
-    font-weight: 600;
-    color: var(--color-secondary);
-    margin: 0 0 12px;
-  }
-
-  /* Strategy cards */
-  .strategy-cards {
+  .panel-head {
     display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 12px;
-    flex-wrap: wrap;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--color-base-300);
+    background: var(--color-base-200);
+  }
+
+  .panel-head h2 {
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 700;
+  }
+
+  /* ── Strategy cards ───────────────────────────────────────────────────── */
+
+  .strategy-cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    padding: 14px;
   }
 
   .strategy-card {
-    flex: 1;
-    min-width: 180px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
     background: var(--color-base-100);
-    border: 2px solid color-mix(in oklch, var(--color-base-300) 70%, transparent);
-    border-radius: 8px;
-    padding: 12px 14px;
-    cursor: pointer;
-    transition: border-color 0.15s, background 0.15s;
     color: var(--color-base-content);
+    cursor: pointer;
+    transition:
+      border-color var(--duration-fast) var(--ease-out-soft),
+      background-color var(--duration-fast) var(--ease-out-soft);
+  }
+
+  .strategy-card:hover {
+    border-color: var(--app-field-line);
   }
 
   .strategy-card.selected {
     border-color: var(--color-primary);
-    background: color-mix(in oklch, var(--color-primary) 6%, transparent);
+    background: var(--app-soft-primary);
+    box-shadow: inset 0 0 0 1px var(--color-primary);
+  }
+
+  .strategy-card input {
+    flex: none;
+    margin-top: 2px;
+    accent-color: var(--color-primary);
+  }
+
+  .strategy-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
   }
 
   .strategy-label {
-    display: block;
+    font-size: 0.8125rem;
     font-weight: 600;
-    font-size: 0.875rem;
-    color: var(--color-base-content);
-    margin-bottom: 4px;
+    line-height: 1.35;
   }
 
   .strategy-desc {
-    font-size: 0.8rem;
-    color: var(--color-secondary);
-    line-height: 1.4;
+    font-size: 0.75rem;
+    line-height: 1.45;
+    color: var(--app-muted);
+  }
+
+  /* ── Summary card ─────────────────────────────────────────────────────── */
+
+  .summary-list {
+    list-style: none;
+    margin: 0;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .summary-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 10px;
+    border: 1px solid var(--app-line);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    font-size: 0.8125rem;
+  }
+
+  .summary-list li strong {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .summary-list li.summary-ok {
+    background: var(--app-soft-success);
+    border-color: color-mix(in oklch, var(--color-success) 40%, transparent);
+  }
+
+  .summary-list li.summary-warn {
+    background: var(--app-soft-warning);
+    border-color: color-mix(in oklch, var(--color-warning) 45%, transparent);
+  }
+
+  .summary-list li.summary-error {
+    background: var(--app-soft-error);
+    border-color: color-mix(in oklch, var(--color-error) 40%, transparent);
+  }
+
+  .summary-list li.summary-info {
+    background: var(--app-soft-info);
+    border-color: color-mix(in oklch, var(--color-info) 40%, transparent);
+  }
+
+  .summary-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 12px 12px;
+  }
+
+  .summary-actions :global(.btn) {
+    width: 100%;
+  }
+
+  /* ── Tables ───────────────────────────────────────────────────────────── */
+
+  .table-card :global(table) {
+    font-size: 0.8125rem;
   }
 
   .row-num {
-    color: color-mix(in oklch, var(--color-base-content) 50%, transparent);
-    font-size: 0.8rem;
-    text-align: right;
-    width: 36px;
+    width: 44px;
+    color: var(--app-muted);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
   }
 
   .cell-mono {
-    font-family: monospace;
-    font-size: 0.85rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
     color: var(--color-base-content);
   }
 
   .cell-muted {
-    color: var(--color-secondary);
+    color: var(--app-muted);
   }
 
   .detail-cell {
-    font-size: 0.8rem;
-    color: var(--color-secondary);
     max-width: 280px;
+    font-size: 0.75rem;
+    line-height: 1.45;
+    color: var(--app-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .detail-cell :global(code) {
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--color-base-200);
+    color: var(--color-base-content);
+    font-family: var(--font-mono);
+    font-size: 0.9em;
   }
 
   .badge {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     padding: 2px 8px;
-    border-radius: 12px;
-    font-size: 0.75rem;
-    font-weight: 500;
+    border: 1px solid var(--color-base-300);
+    border-radius: 9999px;
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.4;
     white-space: nowrap;
   }
 
+  /* Row tints share the same class names as the badge modifiers. Only
+     the background/foreground apply to <tr>; the .badge selector adds
+     the pill chrome to <span>. */
   .badge-ok {
-    background: color-mix(in oklch, var(--color-success) 18%, transparent);
-    color: var(--color-success);
+    background: var(--app-soft-success);
+    color: var(--color-base-content);
   }
 
   .badge-warn {
-    background: color-mix(in oklch, var(--color-warning) 22%, transparent);
-    color: var(--color-warning);
+    background: var(--app-soft-warning);
+    color: var(--color-base-content);
   }
 
   .badge-error {
-    background: color-mix(in oklch, var(--color-error) 18%, transparent);
-    color: var(--color-error);
+    background: var(--app-soft-error);
+    color: var(--color-base-content);
   }
 
   .badge-info {
-    background: color-mix(in oklch, var(--color-info) 18%, transparent);
-    color: var(--color-info);
+    background: var(--app-soft-info);
+    color: var(--color-base-content);
   }
 
-  /* Import actions */
-  .import-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
-    margin-top: 8px;
+  .badge.badge-ok {
+    border-color: color-mix(in oklch, var(--color-success) 45%, transparent);
+  }
+
+  .badge.badge-warn {
+    border-color: color-mix(in oklch, var(--color-warning) 50%, transparent);
+  }
+
+  .badge.badge-error {
+    border-color: color-mix(in oklch, var(--color-error) 45%, transparent);
+  }
+
+  .badge.badge-info {
+    border-color: color-mix(in oklch, var(--color-info) 45%, transparent);
   }
 
   code {
-    background: color-mix(in oklch, var(--color-base-200) 70%, transparent);
     padding: 1px 5px;
-    border-radius: 3px;
+    border-radius: 4px;
+    background: var(--color-base-200);
+    color: var(--color-base-content);
+    font-family: var(--font-mono);
     font-size: 0.85em;
-    color: var(--color-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 1180px) {
+    .import-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 860px) {
+    .action-cards,
+    .strategy-cards {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .action-card,
+    .strategy-card {
+      transition: none;
+    }
   }
 </style>

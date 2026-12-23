@@ -1,6 +1,6 @@
 [package]
 name = "caduxo"
-version = "0.2.2"
+version = "0.3.0"
 description = "Caduxo - Local-first product expiry tracker"
 authors = ["Caduxo"]
 license = "MIT"
@@ -22,6 +22,15 @@ tauri-plugin-log = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-os = "2"
+# Optional user-session login startup (Windows and Linux): official Tauri v2
+# plugin, pinned to the latest 2.x release matching Rust 1.77.2 / the current
+# Tauri 2 line.
+tauri-plugin-autostart = "=2.5.0"
+# In-app GitHub updater: official Tauri v2 plugin pinned to 2.12.0, which
+# matches the repository's declared Rust 1.77.2 MSRV and current Tauri 2
+# line. Backend-only orchestration; no JS updater package or webview
+# capability is added.
+tauri-plugin-updater = "=2.12.0"
 
 # CSV (Slice 10a)
 csv = "1.3"
@@ -67,6 +76,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 dirs = "6"
 
 [dev-dependencies]
+# Enables Tauri's mock runtime for the isolated Linux autostart integration test.
+tauri = { version = "2", features = ["test"] }
 tokio-test = "0.4"
 tempfile = "3"
 rand = "0.8"

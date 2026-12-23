@@ -1213,22 +1213,31 @@
   }
 </script>
 
-<div class="scanner-page">
-  <header class="page-header">
-    <h1 class="page-title">{$LL.scanner.pageTitle()}</h1>
-    <p class="page-subtitle">{$LL.scanner.pageSubtitle()}</p>
+<div class="scanner-page page-shell">
+  <header class="page-header page-shell-header">
+    <div>
+      <p class="page-eyebrow page-shell-eyebrow">
+        {$LL.scanner.pageTitle()}{#if activeStore}{" · "}{activeStore.name}{/if}
+      </p>
+      <h1 class="page-title page-shell-title">{$LL.scanner.pageTitle()}</h1>
+      <p class="page-subtitle page-shell-subtitle">{$LL.scanner.pageSubtitle()}</p>
+    </div>
   </header>
 
   {#if loadingSettings}
-    <LoadingState variant="text" label={$LL.scanner.loadingSettings()} />
+    <div class="gate-card surface-card">
+      <LoadingState variant="text" label={$LL.scanner.loadingSettings()} />
+    </div>
   {:else if settingsError}
     <Alert variant="error">{settingsError}</Alert>
   {:else if hasStoreValue === false}
-    <EmptyState
-      icon="info"
-      title={$LL.scanner.noStore.title()}
-      body={$LL.scanner.noStore.body()}
-    />
+    <div class="gate-card surface-card">
+      <EmptyState
+        icon="info"
+        title={$LL.scanner.noStore.title()}
+        body={$LL.scanner.noStore.body()}
+      />
+    </div>
   {:else if hasStoreValue === true && !activeStoreSelected}
     <!-- Stores exist but the persisted `last_selected_store_id` is
          empty or stale. Render a picker so the user can pick an
@@ -1237,7 +1246,7 @@
          at an active store, so this branch is the only way to keep
          scanning in this state. -->
     <section
-      class="store-picker"
+      class="store-picker surface-card"
       aria-labelledby="store-picker-title"
     >
       <h2 id="store-picker-title" class="picker-title">
@@ -1277,62 +1286,9 @@
       {/if}
     </section>
   {:else if pageReady}
-    <!-- Always-visible active-store context. Renders inside the
-         interactive Scanner surface so the user can see which store
-         Scanner operations apply to and switch it without leaving
-         the tab. Lot creations opened from the Scanner are locked to
-         this store via `LotForm.lockedStoreId`. PR
-         `scanner-default-store-lock`. -->
-    <section
-      class="active-store-context"
-      class:active-store-context--card={pickerStoreOptions.length > 1}
-      aria-labelledby="active-store-context-title"
-    >
-      <div class="active-store-context-header">
-        <h2 id="active-store-context-title" class="picker-title">
-          {$LL.scanner.activeStoreContext.title()}
-        </h2>
-        {#if pickerStoreOptions.length > 1}
-          <span
-            class="locked-badge"
-            aria-label={$LL.scanner.activeStoreContext.lockedBadge()}
-            title={$LL.scanner.activeStoreContext.lockedBadge()}
-          >
-            {$LL.scanner.activeStoreContext.lockedBadge()}
-          </span>
-        {/if}
-      </div>
-      <p class="picker-body">{$LL.scanner.activeStoreContext.body()}</p>
-
-      {#if loadingStores}
-        <LoadingState variant="text" label={$LL.common.loading()} />
-      {:else if pickerStoreOptions.length > 1}
-        <!-- Multiple active stores: show the Select so the user can
-             switch the Scanner context in place. We do NOT navigate
-             away — the page just re-resolves the next scan against
-             the new active store, dropping any in-progress scan. -->
-        <Listbox
-          value={activeStoreSelectId}
-          options={pickerStoreOptions}
-          aria-label={$LL.scanner.activeStoreContext.label()}
-          disabled={activeStoreChangeBusy}
-          onchange={(v: string) => void changeActiveStore(v)}
-        />
-      {:else}
-        <!-- Single store: compact read-only display — heading and
-             store name are visible; explanatory body is available
-             to screen readers via the section's aria-labelledby.
-             No full card chrome. -->
-        <p class="active-store-name" data-testid="active-store-name">
-          <strong>{activeStore?.name ?? settings?.last_selected_store_id ?? ""}</strong>
-        </p>
-      {/if}
-
-      {#if activeStoreChangeError}
-        <Alert variant="error">{activeStoreChangeError}</Alert>
-      {/if}
-    </section>
-
+    <div class="scan-layout">
+      <section class="scan-card surface-card" aria-label={$LL.scanner.pageTitle()}>
+        <div class="stage">
     <!-- Mode tabs (Sale / Registration / Stock-out / Lot context / Move stock / Adjust count).
          Inline DaisyUI tabs with manual ARIA wiring because the Tabs
          primitive expects a Snippet per item and our panels depend on
@@ -1449,69 +1405,132 @@
       {$LL.scanner.modes.adjustCount.disabledExplanation()}
     </p>
 
-    <!-- Scanner input. Single primary input across all three modes;
+    <!-- Scanner input. Single primary input across all modes;
          the active mode decides the post-resolution flow. -->
-    <div class="scanner-input-row">
-      <Input
-        bind:value={scanInput}
-        label={$LL.scanner.input.label()}
-        placeholder={$LL.scanner.input.placeholder()}
-        aria-label={$LL.scanner.input.ariaLabel()}
-        disabled={scanBusy}
-      />
-      <input
-        type="text"
-        aria-hidden="true"
-        tabindex="-1"
-        class="hidden-anchor"
-        onkeydown={handleScanKeydown}
-        bind:value={scanInput}
-      />
-      <Button
-        variant="primary"
-        disabled={scanBusy || !scanInput.trim()}
-        onclick={() => void handleScanSubmit()}
-      >
-        {scanBusy ? $LL.scanner.input.looking() : $LL.scanner.input.lookupLabel()}
-      </Button>
-      {#if pinnedContext}
-        <span
-          class="lot-chip"
-          role="status"
-          aria-live="polite"
-          aria-label={$LL.scanner.scanBar.chipAriaTemplate({
-            batchCode: pinnedContext.lot.batch_code ?? "",
-            expiryDate: pinnedContext.lot.expiry_date,
-          })}
-        >
-          <span class="lot-chip-label">{$LL.scanner.scanBar.lotChipLabel()}</span>
-          <code class="lot-chip-code">{pinnedContext.lot.batch_code ?? "—"}</code>
-          {#if pinnedContext.lot.expiry_date}
-            <span class="lot-chip-expiry">{pinnedContext.lot.expiry_date}</span>
+          <div class="stage-main">
+            <div class="stage-copy">
+              <h2 class="stage-title">
+                {#if resolved?.match_type === "unknown"}
+                  {$LL.scanner.unknownTitle()}
+                {:else if activeProduct}
+                  {activeProduct.description}
+                {:else}
+                  {$LL.scanner.input.label()}
+                {/if}
+              </h2>
+              {#if resolved?.match_type === "unknown"}
+                <p class="stage-text">{resolved.scanned_value}</p>
+              {:else if activeProduct}
+                <p class="stage-text">{activeProduct.sku}</p>
+              {/if}
+              <div class="scanner-input-row">
+                <div class="scan-input-wrap">
+                  <span class="scan-field-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                      <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"></path>
+                      <path d="M7 8v8M10 8v8M13 8v8M17 8v8"></path>
+                    </svg>
+                  </span>
+                  <Input
+                    bind:value={scanInput}
+                    label={$LL.scanner.input.label()}
+                    placeholder={$LL.scanner.input.placeholder()}
+                    aria-label={$LL.scanner.input.ariaLabel()}
+                    disabled={scanBusy}
+                  />
+                </div>
+                <input
+                  type="text"
+                  aria-hidden="true"
+                  tabindex="-1"
+                  class="hidden-anchor"
+                  onkeydown={handleScanKeydown}
+                  bind:value={scanInput}
+                />
+                <Button
+                  variant="primary"
+                  disabled={scanBusy || !scanInput.trim()}
+                  onclick={() => void handleScanSubmit()}
+                >
+                  {scanBusy ? $LL.scanner.input.looking() : $LL.scanner.input.lookupLabel()}
+                </Button>
+              </div>
+              <div class="shortcut-row">
+                <span class="shortcut-hint">
+                  <kbd class="shortcut-key" aria-hidden="true">↵</kbd>
+                  {$LL.scanner.input.title()}
+                </span>
+                {#if pinnedContext}
+                  <span
+                    class="lot-chip"
+                    role="status"
+                    aria-live="polite"
+                    aria-label={$LL.scanner.scanBar.chipAriaTemplate({
+                      batchCode: pinnedContext.lot.batch_code ?? "",
+                      expiryDate: pinnedContext.lot.expiry_date,
+                    })}
+                  >
+                    <span class="lot-chip-label">{$LL.scanner.scanBar.lotChipLabel()}</span>
+                    <code class="lot-chip-code">{pinnedContext.lot.batch_code ?? "—"}</code>
+                    {#if pinnedContext.lot.expiry_date}
+                      <span class="lot-chip-expiry">{pinnedContext.lot.expiry_date}</span>
+                    {/if}
+                  </span>
+                {/if}
+              </div>
+            </div>
+            <div class="barcode-art" aria-hidden="true">
+              <svg viewBox="0 0 120 44" preserveAspectRatio="none" focusable="false">
+                <rect x="0" y="0" width="2" height="44"></rect>
+                <rect x="5" y="0" width="4" height="44"></rect>
+                <rect x="11" y="0" width="1" height="44"></rect>
+                <rect x="15" y="0" width="3" height="44"></rect>
+                <rect x="21" y="0" width="2" height="44"></rect>
+                <rect x="26" y="0" width="4" height="44"></rect>
+                <rect x="33" y="0" width="1" height="44"></rect>
+                <rect x="37" y="0" width="2" height="44"></rect>
+                <rect x="42" y="0" width="4" height="44"></rect>
+                <rect x="49" y="0" width="1" height="44"></rect>
+                <rect x="53" y="0" width="3" height="44"></rect>
+                <rect x="59" y="0" width="2" height="44"></rect>
+                <rect x="64" y="0" width="4" height="44"></rect>
+                <rect x="71" y="0" width="1" height="44"></rect>
+                <rect x="75" y="0" width="2" height="44"></rect>
+                <rect x="80" y="0" width="4" height="44"></rect>
+                <rect x="87" y="0" width="1" height="44"></rect>
+                <rect x="91" y="0" width="3" height="44"></rect>
+                <rect x="97" y="0" width="2" height="44"></rect>
+                <rect x="102" y="0" width="4" height="44"></rect>
+                <rect x="109" y="0" width="1" height="44"></rect>
+                <rect x="113" y="0" width="2" height="44"></rect>
+                <rect x="118" y="0" width="2" height="44"></rect>
+              </svg>
+            </div>
+          </div>
+        </div>
+        <div class="result-wrap" class:has-feedback={scanBusy || !!debounceNotice || !!scanError || !!successNotice || !!mutationError || resolved?.match_type === "lot_match"}>
+          {#if scanBusy || debounceNotice || scanError || successNotice || mutationError || resolved?.match_type === "lot_match"}
+            <div class="feedback-stack">
+              {#if scanBusy}
+                <LoadingState variant="text" label={$LL.common.loading()} />
+              {/if}
+              {#if debounceNotice}
+                <Alert variant="info">{debounceNotice}</Alert>
+              {/if}
+              {#if scanError}
+                <Alert variant="error">{scanError}</Alert>
+              {/if}
+              {#if successNotice}
+                <Alert variant="success">{successNotice}</Alert>
+              {/if}
+              {#if mutationError}
+                <Alert variant="error">{mutationError}</Alert>
+              {/if}
+              {#if resolved?.match_type === "lot_match"}
+                <Alert variant="info">{$LL.scanner.sale.selectedLotHint()}</Alert>
+              {/if}
+            </div>
           {/if}
-        </span>
-      {/if}
-    </div>
-
-    {#if scanBusy}
-      <LoadingState variant="text" label={$LL.common.loading()} />
-    {/if}
-    {#if debounceNotice}
-      <Alert variant="info">{debounceNotice}</Alert>
-    {/if}
-    {#if scanError}
-      <Alert variant="error">{scanError}</Alert>
-    {/if}
-    {#if successNotice}
-      <Alert variant="success">{successNotice}</Alert>
-    {/if}
-    {#if mutationError}
-      <Alert variant="error">{mutationError}</Alert>
-    {/if}
-
-    {#if resolved?.match_type === "lot_match"}
-      <Alert variant="info">{$LL.scanner.sale.selectedLotHint()}</Alert>
-    {/if}
 
     <!-- Sale panel -->
     <div
@@ -2213,6 +2232,98 @@
         </div>
       {/if}
     </div>
+        </div>
+      </section>
+      <aside class="context-col" aria-label={$LL.scanner.pageTitle()}>
+        <!-- Always-visible active-store context. Renders inside the
+             interactive Scanner surface so the user can see which store
+             Scanner operations apply to and switch it without leaving
+             the tab. Lot creations opened from the Scanner are locked to
+             this store via `LotForm.lockedStoreId`. PR
+             `scanner-default-store-lock`. -->
+        <section
+          class="active-store-context"
+          class:active-store-context--card={pickerStoreOptions.length > 1}
+          aria-labelledby="active-store-context-title"
+        >
+          <div class="active-store-context-header">
+            <h2 id="active-store-context-title" class="picker-title">
+              {$LL.scanner.activeStoreContext.title()}
+            </h2>
+            {#if pickerStoreOptions.length > 1}
+              <span
+                class="locked-badge"
+                aria-label={$LL.scanner.activeStoreContext.lockedBadge()}
+                title={$LL.scanner.activeStoreContext.lockedBadge()}
+              >
+                {$LL.scanner.activeStoreContext.lockedBadge()}
+              </span>
+            {/if}
+          </div>
+          <p class="picker-body">{$LL.scanner.activeStoreContext.body()}</p>
+
+          {#if loadingStores}
+            <LoadingState variant="text" label={$LL.common.loading()} />
+          {:else if pickerStoreOptions.length > 1}
+            <!-- Multiple active stores: show the Select so the user can
+                 switch the Scanner context in place. We do NOT navigate
+                 away — the page just re-resolves the next scan against
+                 the new active store, dropping any in-progress scan. -->
+            <Listbox
+              value={activeStoreSelectId}
+              options={pickerStoreOptions}
+              aria-label={$LL.scanner.activeStoreContext.label()}
+              disabled={activeStoreChangeBusy}
+              onchange={(v: string) => void changeActiveStore(v)}
+            />
+          {:else}
+            <!-- Single store: compact read-only display — heading and
+                 store name are visible; explanatory body is available
+                 to screen readers via the section's aria-labelledby. -->
+            <p class="active-store-name" data-testid="active-store-name">
+              <strong>{activeStore?.name ?? settings?.last_selected_store_id ?? ""}</strong>
+            </p>
+          {/if}
+
+          {#if activeStoreChangeError}
+            <Alert variant="error">{activeStoreChangeError}</Alert>
+          {/if}
+        </section>
+
+        {#if pinnedContext}
+          <section class="context-card pinned-lot-card" aria-labelledby="pinned-lot-summary-title">
+            <p class="context-eyebrow">{$LL.scanner.sale.selectedProduct()}</p>
+            <h2 id="pinned-lot-summary-title" class="context-title">{pinnedContext.product.description}</h2>
+            <p class="context-sub">{pinnedContext.product.sku}</p>
+            <div class="lot-identity">
+              <p class="lot-line">
+                <span class="lot-label">{$LL.dashboard.batch()}:</span>
+                <span class="lot-value">{pinnedContext.lot.batch_code ?? "—"}</span>
+              </p>
+              <p class="lot-line">
+                <span class="lot-label">{$LL.dashboard.expiryDate()}:</span>
+                <span class="lot-value">{pinnedContext.lot.expiry_date}</span>
+              </p>
+              {#if pinnedContext.lot.status && pinnedContext.lot.status !== "active"}
+                <p class="lot-line">
+                  <span class="lot-label">{$LL.dashboard.status()}:</span>
+                  <span class="lot-value status-badge">{pinnedContext.lot.status}</span>
+                </p>
+              {/if}
+              <p class="lot-line">
+                <span class="lot-label">{$LL.lotMovements.total()}:</span>
+                <span class="lot-value">
+                  {pinnedContext.lot.quantity}
+                  {#if pinnedContext.lot.unit}
+                    <span class="lot-unit">{pinnedContext.lot.unit}</span>
+                  {/if}
+                </span>
+              </p>
+            </div>
+          </section>
+        {/if}
+      </aside>
+    </div>
   {/if}
 </div>
 
@@ -2242,41 +2353,208 @@
 {/if}
 
 <style>
+  /* Scanner page — production implementation of the artboard "Escáner"
+     visual spec (design/caduxo-next/04-caduxo-unificado.html) mapped onto
+     the project's semantic tokens and --app-* helpers (src/app.css).
+     All state, handlers, backend calls and test-visible selectors/ARIA
+     remain owned by the script/template above. */
+
   .scanner-page {
-    max-width: 760px;
-    margin: 0 auto;
-    padding: 24px 20px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 14px;
+    min-width: 0;
   }
 
   .page-header {
-    margin-bottom: 4px;
+    margin: 0;
   }
 
   .page-title {
     margin: 0;
-    font-size: 1.5rem;
-    font-weight: 700;
-    color: var(--color-base-content);
   }
 
   .page-subtitle {
     margin: 4px 0 0;
-    font-size: 0.9rem;
-    color: var(--color-secondary);
+    color: var(--app-muted);
+  }
+
+  .gate-card {
+    padding: 18px;
+  }
+
+  /* ── Guided operation stage (dark card) ────────────────────────── */
+  .scan-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 18px;
+    align-items: start;
+  }
+
+  .scan-card {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    box-shadow: var(--app-shadow-card);
+  }
+
+  .stage {
+    --stage-muted: color-mix(in oklch, var(--color-neutral-content) 78%, var(--color-neutral));
+    --stage-line: color-mix(in oklch, var(--color-neutral-content) 22%, transparent);
+    --stage-soft: color-mix(in oklch, var(--color-neutral-content) 12%, transparent);
+    padding: 14px 18px 16px;
+    background: var(--color-neutral);
+    color: var(--color-neutral-content);
+  }
+
+  .stage :focus-visible {
+    outline-color: var(--color-neutral-content);
+  }
+
+  .mode-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    height: auto;
+    margin: 0 0 12px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .mode-tabs .tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: auto;
+    min-height: 28px;
+    padding: 4px 10px;
+    border: 1px solid var(--stage-line);
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--stage-muted);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    transition:
+      background-color var(--duration-fast) var(--ease-out-soft),
+      border-color var(--duration-fast) var(--ease-out-soft),
+      color var(--duration-fast) var(--ease-out-soft);
+  }
+
+  .mode-tabs .tab::before {
+    display: none;
+  }
+
+  .mode-tabs .tab:hover:not(:disabled) {
+    border-color: var(--stage-line);
+    background: var(--stage-soft);
+    color: var(--color-neutral-content);
+  }
+
+  .mode-tabs .tab.tab-active,
+  .mode-tabs .tab[aria-selected="true"] {
+    border-color: var(--color-neutral-content);
+    background: var(--stage-soft);
+    color: var(--color-neutral-content);
+  }
+
+  .mode-tabs .tab:focus-visible {
+    outline: 2px solid var(--color-neutral-content);
+    outline-offset: 2px;
+  }
+
+  .mode-tabs .tab:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .stage-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 140px;
+    gap: 16px;
+    align-items: center;
+  }
+
+  .stage-copy {
+    min-width: 0;
+  }
+
+  .stage-title {
+    margin: 0;
+    font-size: 1.125rem;
+    line-height: 1.25;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .stage-text {
+    margin: 4px 0 0;
+    max-width: 520px;
+    font-size: 0.8125rem;
+    color: var(--stage-muted);
+    overflow-wrap: anywhere;
   }
 
   .scanner-input-row {
     display: flex;
     align-items: flex-end;
-    gap: 12px;
+    gap: 8px;
     flex-wrap: wrap;
+    margin-top: 12px;
   }
 
-  .scanner-input-row :global(.fieldset) {
+  .scan-input-wrap {
+    position: relative;
     flex: 1 1 280px;
+    min-width: 0;
+  }
+
+  .scan-field-icon {
+    position: absolute;
+    left: 10px;
+    bottom: 11px;
+    width: 18px;
+    height: 18px;
+    color: var(--app-muted);
+    pointer-events: none;
+  }
+
+  .scan-input-wrap :global(.fieldset) {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  .scan-input-wrap :global(.fieldset-legend) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border-width: 0;
+  }
+
+  .scan-input-wrap :global(.cx-input) {
+    height: 2.5rem;
+    padding-left: 2.15rem;
+    border-color: var(--color-base-100);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+  }
+
+  .scanner-input-row :global(.btn) {
+    min-height: 2.5rem;
+    white-space: nowrap;
   }
 
   /* The hidden-anchor input forwards Enter keypresses from the visible
@@ -2291,41 +2569,127 @@
     pointer-events: none;
   }
 
+  .shortcut-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  .shortcut-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.6875rem;
+    color: var(--stage-muted);
+  }
+
+  .shortcut-key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border: 1px solid var(--stage-line);
+    border-radius: 6px;
+    background: var(--stage-soft);
+    color: var(--color-neutral-content);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .barcode-art {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 74px;
+    padding: 10px;
+    border: 1px dashed var(--stage-line);
+    border-radius: var(--radius-field);
+    background: color-mix(in oklch, var(--color-neutral-content) 4%, transparent);
+  }
+
+  .barcode-art svg {
+    display: block;
+    width: 100%;
+    height: 48px;
+    fill: var(--color-neutral-content);
+  }
+
+  /* ── Result / form interior (light card) ───────────────────────── */
+  .result-wrap {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .result-wrap.has-feedback {
+    padding-bottom: 16px;
+  }
+
+  .feedback-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 18px 0;
+  }
+
   .resolved-summary {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 16px;
-    border: 1px solid color-mix(in oklch, var(--color-base-300) 70%, transparent);
-    border-radius: 8px;
-    background: color-mix(in oklch, var(--color-base-200) 50%, transparent);
+    min-width: 0;
+    padding: 16px 18px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
   }
 
   .resolved-line {
     margin: 0;
-    font-size: 0.92rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 6px;
+    font-size: 0.875rem;
     color: var(--color-base-content);
+    overflow-wrap: anywhere;
+  }
+
+  .resolved-line strong {
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--app-muted);
   }
 
   .scanned-code {
-    font-family: 'Courier New', Courier, monospace;
-    font-size: 0.9rem;
-    background: color-mix(in oklch, var(--color-base-200) 70%, transparent);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+    font-size: 0.85rem;
+    background: var(--color-base-200);
+    border: 1px solid var(--app-line);
     padding: 2px 6px;
-    border-radius: 4px;
+    border-radius: 6px;
   }
 
   .section-title {
     margin: 0;
     font-size: 1rem;
-    font-weight: 600;
+    font-weight: 700;
     color: var(--color-base-content);
   }
 
   .section-body {
     margin: 0;
-    font-size: 0.88rem;
-    color: var(--color-secondary);
+    font-size: 0.8125rem;
+    color: var(--app-muted);
     line-height: 1.45;
   }
 
@@ -2333,15 +2697,15 @@
      suffix on `description (sku)` rows so the SKU stays glanceable
      without competing with the description text. */
   .muted {
-    color: color-mix(in oklch, var(--color-base-content) 60%, transparent);
-    font-size: 0.88rem;
+    color: var(--app-muted-60);
+    font-size: 0.85rem;
     margin-left: 4px;
   }
 
   .hint-required {
     margin: -6px 0 0;
     font-size: 0.78rem;
-    color: var(--color-error);
+    color: var(--app-error-text);
   }
 
   .confirm-row {
@@ -2355,30 +2719,37 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+    min-width: 0;
+    padding: 16px 18px;
   }
 
-  /* ── Store picker (active store selection) ─────────────────────── */
+  .result-wrap > div[role="tabpanel"] > :global(.cx-alert) {
+    margin: 16px 18px;
+  }
+
+  /* ── Store picker / gate panels ────────────────────────────────── */
   .store-picker {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 16px;
-    border: 1px solid color-mix(in oklch, var(--color-base-300) 70%, transparent);
-    border-radius: 8px;
-    background: color-mix(in oklch, var(--color-base-200) 50%, transparent);
+    padding: 18px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    box-shadow: var(--app-shadow-card);
   }
 
   .picker-title {
     margin: 0;
-    font-size: 1rem;
-    font-weight: 600;
+    font-size: 0.9375rem;
+    font-weight: 700;
     color: var(--color-base-content);
   }
 
   .picker-body {
     margin: 0;
-    font-size: 0.88rem;
-    color: var(--color-secondary);
+    font-size: 0.8125rem;
+    color: var(--app-muted);
     line-height: 1.45;
   }
 
@@ -2388,24 +2759,71 @@
     flex-wrap: wrap;
   }
 
-  /* ── Active-store context (always-visible Scanner surface) ─────── */
+  /* ── Context column (active store + pinned lot) ────────────────── */
+  .context-col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
 
-  /* Multi-store: reuses the store-picker chrome (border, padding, bg).
-     Single-store: compact inline strip — heading + name only, no card.
-     The card chrome is gated behind the --card modifier so single-store
-     does not inherit it from .store-picker. */
+  .context-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 14px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    box-shadow: var(--app-shadow-card);
+  }
+
+  .context-eyebrow {
+    margin: 0;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--app-muted);
+  }
+
+  .context-title {
+    margin: 0;
+    font-size: 0.9375rem;
+    line-height: 1.3;
+    font-weight: 700;
+    color: var(--color-base-content);
+    overflow-wrap: anywhere;
+  }
+
+  .context-sub {
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--app-muted);
+    overflow-wrap: anywhere;
+  }
+
+  /* Always-visible active-store context: compact strip for a single
+     store and a full card (with selector + body copy) for multiple. */
   .active-store-context {
-    margin-bottom: 4px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    box-shadow: var(--app-shadow-card);
   }
 
   .active-store-context--card {
-    display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 16px;
-    border: 1px solid color-mix(in oklch, var(--color-base-300) 70%, transparent);
-    border-radius: 8px;
-    background: color-mix(in oklch, var(--color-base-200) 50%, transparent);
+    align-items: stretch;
+    gap: 10px;
+    padding: 14px;
   }
 
   .active-store-context-header {
@@ -2415,15 +2833,11 @@
     flex-wrap: wrap;
   }
 
-  /* Single-store: compact inline row — no border/padding chrome.
-     Heading stays visible for ARIA region. Body is sr-only (available
-     to screen readers through the section's aria-labelledby). */
   .active-store-context:not(.active-store-context--card) .active-store-context-header {
     display: inline-flex;
   }
 
   .active-store-context:not(.active-store-context--card) .picker-body {
-    /* sr-only: not visible but still in the DOM for screen readers */
     position: absolute;
     width: 1px;
     height: 1px;
@@ -2438,39 +2852,42 @@
   .active-store-context:not(.active-store-context--card) .active-store-name {
     display: inline;
     margin: 0;
-    font-size: 0.95rem;
+    font-size: 0.875rem;
     color: var(--color-base-content);
   }
 
   .locked-badge {
     display: inline-flex;
     align-items: center;
-    font-size: 0.74rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--color-warning);
-    background: color-mix(in oklch, var(--color-warning) 12%, transparent);
-    border: 1px solid color-mix(in oklch, var(--color-warning) 35%, transparent);
-    border-radius: 999px;
     padding: 2px 8px;
+    border: 1px solid color-mix(in oklch, var(--color-warning) 35%, transparent);
+    border-radius: 9999px;
+    background: var(--app-soft-warning);
+    color: var(--color-base-content);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
 
   .active-store-name {
     margin: 0;
     font-size: 0.95rem;
     color: var(--color-base-content);
+    overflow-wrap: anywhere;
   }
 
   /* ── Lot-context panel (inlined from LotContextPanel) ─────────────── */
   .lot-context-panel {
-    border: 1px solid color-mix(in oklch, var(--color-base-300) 70%, transparent);
-    border-radius: 10px;
-    background: color-mix(in oklch, var(--color-base-100) 80%, transparent);
-    padding: 16px;
     display: flex;
     flex-direction: column;
     gap: 16px;
+    min-width: 0;
+    margin: 16px 18px;
+    padding: 16px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background: color-mix(in oklch, var(--color-base-200) 45%, transparent);
   }
 
   .lot-identity {
@@ -2478,22 +2895,23 @@
     flex-direction: column;
     gap: 4px;
     padding: 10px 12px;
-    background: color-mix(in oklch, var(--color-base-200) 60%, transparent);
-    border-radius: 6px;
+    border: 1px solid var(--app-line);
+    border-radius: var(--radius-field);
+    background: var(--color-base-200);
   }
 
   .lot-line {
     margin: 0;
-    font-size: 0.86rem;
+    font-size: 0.8125rem;
     display: flex;
     gap: 6px;
     align-items: baseline;
+    flex-wrap: wrap;
   }
 
   .lot-label {
-    font-weight: 500;
-    color: var(--color-base-content);
-    opacity: 0.7;
+    font-weight: 600;
+    color: var(--app-muted);
     min-width: 70px;
     flex-shrink: 0;
   }
@@ -2501,20 +2919,22 @@
   .lot-value {
     color: var(--color-base-content);
     font-weight: 500;
+    overflow-wrap: anywhere;
   }
 
   .lot-unit {
     font-size: 0.8em;
-    opacity: 0.75;
+    color: var(--app-muted);
     margin-left: 2px;
   }
 
   .status-badge {
-    font-size: 0.8rem;
+    font-size: 0.75rem;
     text-transform: capitalize;
-    background: color-mix(in oklch, var(--color-base-300) 60%, transparent);
+    background: var(--color-base-100);
+    border: 1px solid var(--color-base-300);
     padding: 1px 6px;
-    border-radius: 4px;
+    border-radius: 6px;
   }
 
   .balance-list {
@@ -2527,10 +2947,12 @@
     display: flex;
     align-items: baseline;
     justify-content: space-between;
+    gap: 8px;
     padding: 5px 10px;
-    border-radius: 5px;
-    background: color-mix(in oklch, var(--color-base-200) 50%, transparent);
-    font-size: 0.86rem;
+    border: 1px solid var(--app-line);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    font-size: 0.8125rem;
   }
 
   .balance-location {
@@ -2544,7 +2966,7 @@
   }
 
   .balance-zero {
-    opacity: 0.45;
+    color: var(--app-muted);
   }
 
   .movement-log {
@@ -2561,8 +2983,8 @@
     align-items: center;
     gap: 8px;
     padding: 5px 8px;
-    border-radius: 4px;
-    font-size: 0.82rem;
+    border-radius: var(--radius-field);
+    font-size: 0.8125rem;
     background: color-mix(in oklch, var(--color-base-200) 35%, transparent);
   }
 
@@ -2583,10 +3005,9 @@
   }
 
   .movement-reason-snapshot {
-    font-size: 0.75em;
+    font-size: 0.72rem;
     font-weight: 400;
-    color: var(--color-base-content);
-    opacity: 0.65;
+    color: var(--app-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2597,14 +3018,14 @@
   }
 
   .archived-reason-badge {
-    font-size: 0.72rem;
+    font-size: 0.6875rem;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: var(--color-warning);
-    background: color-mix(in oklch, var(--color-warning) 12%, transparent);
+    color: var(--color-base-content);
+    background: var(--app-soft-warning);
     border: 1px solid color-mix(in oklch, var(--color-warning) 35%, transparent);
-    border-radius: 999px;
+    border-radius: 9999px;
     padding: 1px 5px;
     white-space: nowrap;
     flex-shrink: 0;
@@ -2614,9 +3035,8 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    color: var(--color-base-content);
-    opacity: 0.75;
-    font-size: 0.8rem;
+    color: var(--app-muted);
+    font-size: 0.78rem;
     overflow: hidden;
     white-space: nowrap;
   }
@@ -2628,7 +3048,7 @@
 
   .movement-arrow {
     flex-shrink: 0;
-    opacity: 0.6;
+    color: var(--app-muted);
   }
 
   .movement-qty {
@@ -2639,61 +3059,58 @@
   }
 
   .qty-positive {
-    color: var(--color-success);
+    color: color-mix(in oklch, var(--color-success) 55%, var(--color-base-content));
   }
 
   .qty-negative {
-    color: var(--color-error);
+    color: var(--app-error-text);
   }
 
   .movement-time {
-    font-size: 0.78rem;
-    color: var(--color-base-content);
-    opacity: 0.55;
+    font-size: 0.75rem;
+    color: var(--app-muted);
     white-space: nowrap;
     text-align: right;
   }
 
   .empty-text {
     margin: 0;
-    font-size: 0.86rem;
-    color: var(--color-base-content);
-    opacity: 0.55;
+    font-size: 0.8125rem;
+    color: var(--app-muted);
   }
 
-  /* ── Lot chip in scan bar ─────────────────────────────────────────── */
+  /* ── Lot chip in the stage shortcut row ───────────────────────────── */
   .lot-chip {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    background: color-mix(in oklch, var(--color-base-200) 60%, transparent);
-    border: 1px solid color-mix(in oklch, var(--color-base-300) 60%, transparent);
-    border-radius: 6px;
     padding: 4px 10px;
-    font-size: 0.82rem;
+    border: 1px solid var(--stage-line);
+    border-radius: 9999px;
+    background: var(--stage-soft);
+    color: var(--color-neutral-content);
+    font-size: 0.75rem;
     white-space: nowrap;
   }
 
   .lot-chip-label {
-    font-weight: 600;
-    color: var(--color-base-content);
-    opacity: 0.6;
-    font-size: 0.75em;
+    font-weight: 700;
+    color: var(--stage-muted);
+    font-size: 0.625rem;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.06em;
   }
 
   .lot-chip-code {
-    font-family: 'Courier New', Courier, monospace;
-    font-size: 0.9em;
-    color: var(--color-base-content);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+    font-size: 0.75rem;
+    color: var(--color-neutral-content);
     font-weight: 600;
   }
 
   .lot-chip-expiry {
-    color: var(--color-base-content);
-    opacity: 0.65;
-    font-size: 0.85em;
+    color: var(--stage-muted);
+    font-size: 0.72rem;
     margin-left: 2px;
   }
 
@@ -2707,5 +3124,32 @@
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border-width: 0;
+  }
+
+  @media (max-width: 1180px) {
+    .scan-layout {
+      grid-template-columns: 1fr;
+    }
+
+    .context-col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+      align-items: start;
+    }
+
+    .stage-main {
+      grid-template-columns: 1fr;
+    }
+
+    .barcode-art {
+      display: none;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .context-col {
+      grid-template-columns: 1fr;
+    }
   }
 </style>

@@ -8,12 +8,22 @@
   export let todayDate: string = "";
   export let selectedDate: string | null = null;
   export let dayBadges: Record<string, number> | undefined = undefined;
+  export let dayUrgencies: Record<string, string> | undefined = undefined;
   export let ariaLabel: string = "Calendar year";
   export let minDate: string = "1900-01-01";
   export let maxDate: string = "2100-12-31";
+  /** Localized month count label supplied by CalendarPage. */
+  export let monthCountLabel: ((count: number) => string) | undefined = undefined;
+  /** Localized accessible name for the month header button. */
+  export let openMonthAriaLabel:
+    | ((month: string, year: number) => string)
+    | undefined = undefined;
+  /** Animation class applied by CalendarPage for enter/year transitions. */
+  export let animationClass: string = "";
 
   const dispatch = createEventDispatcher<{
     selectDate: string; // ISO YYYY-MM-DD
+    monthSelect: number; // 1..12
   }>();
 
   // ── Locale-backed arrays ────────────────────────────────────────────────────
@@ -94,6 +104,18 @@
       year: d.getFullYear(),
     });
   }
+
+  // Real lot counts per month derived from the existing day-badge map.
+  $: monthCounts = Array.from({ length: 12 }, (_, i) => {
+    const prefix = `${viewYear}-${pad(i + 1)}-`;
+    let total = 0;
+    if (dayBadges) {
+      for (const [iso, count] of Object.entries(dayBadges)) {
+        if (iso.startsWith(prefix)) total += count ?? 0;
+      }
+    }
+    return total;
+  });
 
   // ── Roving tabindex state ──────────────────────────────────────────────────
 
@@ -270,9 +292,11 @@
       }
       case "Escape": {
         e.preventDefault();
-        // Return focus to the Today button in the page-level year-nav.
+        // Return focus to the Today button in the page-level header.
         if (typeof document !== "undefined") {
-          const prev = document.querySelector<HTMLElement>("[data-cal-nav-today]");
+          const prev =
+            document.querySelector<HTMLElement>("[data-cal-nav-today] button") ??
+            document.querySelector<HTMLElement>("[data-cal-nav-today]");
           prev?.focus();
         }
         return;
@@ -294,19 +318,32 @@
   role="application"
   aria-label={ariaLabel}
 >
-  <div class="cal-year-grid-tiles">
+  <div class="cal-year-grid-tiles {animationClass}">
     {#each Array.from({ length: 12 }, (_, i) => i) as mIdx}
       {@const month = mIdx + 1}
       {@const monthName = MONTH_NAMES[mIdx] ?? ""}
       {@const tileGrid = buildMonthGrid(viewYear, month)}
       {@const tileTabindex = focusedTileIdx === mIdx ? 0 : -1}
+      {@const isSelectedMonth = !!selectedDate && selectedDate.startsWith(`${viewYear}-${pad(month)}`)}
 
-      <div class="cal-tile">
-        <!-- Tile header: read-only (D7 — no drill-down) -->
-        <div class="cal-tile-header">
+      <article class="cal-tile" class:is-selected-month={isSelectedMonth}>
+        <!-- Tile header: opens the monthly view for this month -->
+        <button
+          type="button"
+          class="cal-tile-header"
+          data-month={month}
+          aria-label={openMonthAriaLabel
+            ? openMonthAriaLabel(monthName, viewYear)
+            : $LL.calendar.tileMonthLabel({ month: monthName, year: viewYear })}
+          on:click={() => dispatch("monthSelect", month)}
+        >
           <span class="cal-tile-month">{monthName}</span>
-          <span class="cal-tile-year">{viewYear}</span>
-        </div>
+          <span class="cal-tile-meta">
+            {monthCountLabel
+              ? monthCountLabel(monthCounts[mIdx] ?? 0)
+              : String(monthCounts[mIdx] ?? 0)}
+          </span>
+        </button>
 
         <!-- Tile body -->
         <div class="cal-tile-body">
@@ -328,6 +365,8 @@
             {#each tileGrid as cell (cell.idx)}
               {#if cell.iso && !cell.isOutside}
                 {@const hasBadge = !!(dayBadges && dayBadges[cell.iso] > 0)}
+                {@const badgeCount = hasBadge ? (dayBadges?.[cell.iso] ?? 0) : 0}
+                {@const urgency = dayUrgencies?.[cell.iso] ?? ""}
                 {@const isFocused = focusedTileIdx === mIdx && tileFocus[mIdx] === cell.idx}
                 <button
                   type="button"
@@ -346,12 +385,18 @@
                   disabled={!inRange(cell.iso)}
                   data-tile-idx={mIdx}
                   data-cell-idx={cell.idx}
+                  data-iso={cell.iso}
+                  data-u={urgency || undefined}
                   on:click={() => selectDay(cell.iso)}
                   on:keydown={(e) => onTileDayKeydown(e, mIdx, tileGrid)}
                 >
                   {cell.day}
                   {#if hasBadge}
-                    <span class="badge-dot" aria-hidden="true"></span>
+                    <span
+                      class="cal-year-count"
+                      data-u={urgency || undefined}
+                      aria-hidden="true"
+                    >{badgeCount}</span>
                   {/if}
                 </button>
               {:else}
@@ -364,7 +409,7 @@
             {/each}
           </div>
         </div>
-      </div>
+      </article>
     {/each}
   </div>
 </div>
@@ -504,19 +549,255 @@
     cursor: default;
   }
 
-  /* Badge dot (3px — smaller than CalendarMonth's 4px dot) */
-  .badge-dot {
-    position: absolute;
-    bottom: 1px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 3px;
-    height: 3px;
-    border-radius: 50%;
-    background: var(--color-warning);
+  /* Annual overview presentation (artboard 04) */
+
+  .cal-year-grid {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
   }
 
-  .cal-day.day-selected .badge-dot {
-    background: color-mix(in oklch, var(--color-base-100) 80%, transparent);
+  .cal-year-grid-tiles {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    width: 100%;
+    padding: 14px;
+    background: var(--color-base-200);
+  }
+
+  .cal-tile {
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    box-shadow: 0 1px 2px color-mix(in oklch, var(--color-base-content) 6%, transparent);
+  }
+
+  .cal-tile.is-selected-month {
+    border-color: var(--color-primary);
+    box-shadow: inset 0 0 0 1px var(--color-primary), var(--app-shadow-card);
+  }
+
+  .cal-tile-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    padding: 8px 9px;
+    border: 0;
+    border-bottom: 1px solid var(--app-line);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-out-soft);
+  }
+
+  .cal-tile-header:hover {
+    background: var(--color-base-200);
+  }
+
+  .cal-tile-header:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
+
+  .cal-tile-month {
+    font-size: 0.8125rem;
+    font-weight: 700;
+    text-transform: capitalize;
+  }
+
+  .cal-tile-meta {
+    font-size: 0.625rem;
+    font-weight: 600;
+    color: var(--app-muted);
+    white-space: nowrap;
+  }
+
+  .cal-tile.is-selected-month .cal-tile-month,
+  .cal-tile.is-selected-month .cal-tile-meta {
+    color: var(--color-primary);
+  }
+
+  .cal-tile-body {
+    padding: 0;
+  }
+
+  .cal-tile-weekdays {
+    padding: 7px 7px 3px;
+    border-bottom: 1px solid var(--app-line);
+  }
+
+  .cal-tile-weekday {
+    font-size: 0.5rem;
+    color: var(--app-muted);
+  }
+
+  .cal-tile-grid {
+    gap: 1px;
+    padding: 0 7px 8px;
+  }
+
+  .cal-day {
+    height: 25px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--color-base-content);
+    font-size: 0.6875rem;
+    font-variant-numeric: tabular-nums;
+    transition: background-color var(--duration-fast) var(--ease-out-soft),
+      border-color var(--duration-fast) var(--ease-out-soft);
+  }
+
+  .cal-day:hover:not(.day-disabled):not(.day-selected) {
+    background: var(--color-base-200);
+  }
+
+  .cal-day.day-selected {
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+    color: var(--color-primary-content);
+    box-shadow: none;
+    font-weight: 700;
+  }
+
+  .cal-day.day-selected.day-today {
+    color: var(--color-primary-content);
+    box-shadow: none;
+  }
+
+  .cal-day.day-today {
+    color: var(--color-primary);
+    font-weight: 700;
+    box-shadow: inset 0 0 0 1px var(--color-primary);
+  }
+
+  .cal-day.day-badge {
+    font-weight: 700;
+  }
+
+  .cal-day.day-badge[data-u="expired"],
+  .cal-day.day-badge[data-u="today"] {
+    background: var(--app-soft-error);
+    border-color: color-mix(in oklch, var(--color-error) 45%, transparent);
+  }
+
+  .cal-day.day-badge[data-u="alert_window"],
+  .cal-day.day-badge[data-u="next_30_days"] {
+    background: var(--app-soft-warning);
+    border-color: color-mix(in oklch, var(--color-warning) 55%, transparent);
+  }
+
+  .cal-day.day-badge[data-u="future"] {
+    background: var(--color-base-200);
+    border-color: var(--color-base-300);
+  }
+
+  .cal-day.day-selected.day-badge {
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+    color: var(--color-primary-content);
+  }
+
+  .cal-year-count {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    min-width: 13px;
+    height: 13px;
+    padding: 0 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background: var(--color-primary);
+    color: var(--color-primary-content);
+    font-size: 0.5rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .cal-year-count[data-u="expired"],
+  .cal-year-count[data-u="today"] {
+    background: var(--color-error);
+    color: var(--color-error-content);
+  }
+
+  .cal-year-count[data-u="alert_window"],
+  .cal-year-count[data-u="next_30_days"] {
+    background: var(--color-warning);
+    color: var(--color-warning-content);
+  }
+
+  .cal-year-count[data-u="future"] {
+    background: var(--color-base-300);
+    color: var(--color-base-content);
+  }
+
+  .cal-day.day-selected .cal-year-count {
+    background: var(--color-primary-content);
+    color: var(--color-primary);
+  }
+
+  @media (max-width: 1180px) {
+    .cal-year-grid-tiles {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 760px) {
+    .cal-year-grid-tiles {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .cal-year-grid-tiles.is-entering-next .cal-tile,
+    .cal-year-grid-tiles.is-entering-prev .cal-tile,
+    .cal-year-grid-tiles.is-year-next .cal-tile {
+      animation: cal-year-next var(--duration-slow) var(--ease-out-soft);
+    }
+
+    .cal-year-grid-tiles.is-year-prev .cal-tile {
+      animation: cal-year-prev var(--duration-slow) var(--ease-out-soft);
+    }
+  }
+
+  @keyframes cal-year-next {
+    from {
+      opacity: 0;
+      transform: translateY(7px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes cal-year-prev {
+    from {
+      opacity: 0;
+      transform: translateY(-7px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cal-year-grid-tiles,
+    .cal-year-grid-tiles .cal-tile,
+    .cal-day,
+    .cal-tile-header {
+      animation: none !important;
+      transition: none !important;
+      animation-duration: 0.001ms !important;
+      transition-duration: 0.001ms !important;
+    }
   }
 </style>

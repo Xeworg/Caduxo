@@ -99,7 +99,7 @@
 </script>
 
 <span
-  class="badge {semanticClass} {sizeClass} {pulseClass} gap-1 whitespace-nowrap"
+  class="badge cx-badge {semanticClass} {sizeClass} {pulseClass} gap-1 whitespace-nowrap"
 >
   {#if dot}
     <span class="status {statusClass} status-sm" aria-hidden="true"></span>
@@ -110,13 +110,48 @@
 </span>
 
 <style>
-  .badge-retired {
-    background: color-mix(in oklch, var(--color-warning) 18%, transparent);
-    border-color: color-mix(in oklch, var(--color-warning) 28%, transparent);
-    color: color-mix(
-      in oklch,
-      var(--color-warning) 80%,
-      var(--color-base-content)
-    );
+  .cx-badge {
+    border: 1px solid var(--app-line);
+    border-radius: var(--radius-selector);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .cx-badge.badge-error {
+    background: var(--app-soft-error);
+    border-color: var(--color-error);
+    color: var(--color-base-content);
+  }
+
+  .cx-badge.badge-warning {
+    background: var(--color-warning);
+    border-color: var(--color-warning);
+    color: var(--color-warning-content);
+  }
+
+  .cx-badge.badge-success {
+    background: var(--color-success);
+    border-color: var(--color-success);
+    color: var(--color-success-content);
+  }
+
+  .cx-badge.badge-info {
+    background: var(--color-info);
+    border-color: var(--color-info);
+    color: var(--color-info-content);
+  }
+
+  .cx-badge.badge-neutral {
+    background: var(--color-base-200);
+    border-color: var(--app-field-line);
+    color: var(--color-base-content);
+  }
+
+  .cx-badge.badge-retired {
+    background: var(--app-soft-warning);
+    border-color: color-mix(in oklch, var(--color-warning) 45%, transparent);
+    color: var(--color-base-content);
   }
 </style>

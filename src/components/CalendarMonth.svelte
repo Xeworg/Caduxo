@@ -14,6 +14,18 @@
   export let minDate: string = "1900-01-01";
   export let maxDate: string = "2100-12-31";
   export let ariaLabel: string = "Calendar";
+  /** Visual mode: the original DatePicker popover or the full CalendarPage card. */
+  export let variant: "popover" | "page" = "popover";
+  /** Per-day lot preview data used only by the page variant. */
+  export let dayPreviews:
+    | Record<string, { count: number; items: { label: string; urgency: string }[] }>
+    | undefined = undefined;
+  /** Optional monthly count summary shown in the page header. */
+  export let summary: string = "";
+  /** Localized "more" word appended to the +N preview line. */
+  export let previewMoreLabel: string = "";
+  /** Month-grid transition direction (page variant only). */
+  export let gridTransition: "prev" | "next" | null = null;
 
   const dispatch = createEventDispatcher<{
     daySelect: string;
@@ -402,12 +414,23 @@
       closePickers();
     }
 
+    function onDocumentKeydown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (!showYearPicker && !showMonthPicker) return;
+      event.preventDefault();
+      closePickers();
+    }
+
     document.addEventListener("pointerdown", onDocumentPointerDown, true);
-    return () => document.removeEventListener("pointerdown", onDocumentPointerDown, true);
+    document.addEventListener("keydown", onDocumentKeydown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDocumentPointerDown, true);
+      document.removeEventListener("keydown", onDocumentKeydown, true);
+    };
   });
 </script>
 
-<div class="cal-month" aria-label={ariaLabel} role="application" bind:this={rootEl}>
+<div class="cal-month" class:is-page={variant === "page"} aria-label={ariaLabel} role="application" bind:this={rootEl}>
   <!-- Header -->
   <div class="cal-header">
     <Tooltip text={$LL.calendar.ariaPreviousMonth()} position="bottom">
@@ -549,6 +572,9 @@
           {displayYear} ▼
         </Button>
       {/if}
+      {#if variant === "page" && summary}
+        <span class="cal-summary">{summary}</span>
+      {/if}
     </div>
 
     <Tooltip text={$LL.calendar.ariaNextMonth()} position="bottom">
@@ -563,6 +589,10 @@
     </Tooltip>
   </div>
 
+  {#if variant === "page"}
+    <slot name="legend" />
+  {/if}
+
   <!-- Weekday row -->
   <div class="cal-weekdays" aria-hidden="true">
     {#each WEEKDAY_NAMES as wd}
@@ -574,6 +604,9 @@
   <!-- svelte-ignore a11y-no-noninteractive-element-to-interactive-role -->
   <div
     class="cal-grid"
+    class:is-changing={variant === "page" && gridTransition !== null}
+    class:is-next={variant === "page" && gridTransition === "next"}
+    class:is-prev={variant === "page" && gridTransition === "prev"}
     role="grid"
     aria-label={monthGridLabel}
     tabindex="0"
@@ -587,6 +620,7 @@
         {@const isDisabled = !inRange(cell.iso)}
         {@const hasBadge = !!(dayBadges && dayBadges[cell.iso] > 0)}
         {@const weekend = isWeekend(cell)}
+        {@const preview = variant === "page" && dayPreviews ? dayPreviews[cell.iso] : undefined}
         <button
           type="button"
           role="gridcell"
@@ -603,11 +637,34 @@
           aria-disabled={isDisabled}
           tabindex={isFocused ? 0 : -1}
           disabled={isDisabled}
+          data-iso={cell.iso}
           on:click={() => !isDisabled && selectDay(cell.iso)}
         >
-          {cell.day}
-          {#if hasBadge}
-            <span class="badge-dot" aria-hidden="true"></span>
+          {#if variant === "page"}
+            <span class="day-top">
+              <span class="day-num">{cell.day}</span>
+              {#if preview && preview.count > 0}
+                <span class="day-count">{preview.count}</span>
+              {/if}
+            </span>
+            {#if preview && preview.count > 0}
+              <span class="day-lots">
+                {#each preview.items.slice(0, 2) as item}
+                  <span class="day-lot" data-u={item.urgency}>
+                    <span class="day-dot" data-u={item.urgency} aria-hidden="true"></span>
+                    <span class="day-lot-name">{item.label}</span>
+                  </span>
+                {/each}
+                {#if preview.count > 2}
+                  <span class="day-more">+{preview.count - 2}{previewMoreLabel ? ` ${previewMoreLabel}` : ""}</span>
+                {/if}
+              </span>
+            {/if}
+          {:else}
+            {cell.day}
+            {#if hasBadge}
+              <span class="badge-dot" aria-hidden="true"></span>
+            {/if}
           {/if}
         </button>
       {:else}
@@ -897,5 +954,335 @@
   .month-chip:focus-visible {
     outline: 2px solid var(--color-primary);
     outline-offset: 1px;
+  }
+
+  /* ── Page variant: full-size calendar card inside CalendarPage ─────────── */
+
+  .cal-month.is-page {
+    width: 100%;
+  }
+
+  .cal-month.is-page .cal-header {
+    padding: 12px 30px 12px 14px;
+    border-bottom: 1px solid var(--color-base-300);
+    gap: 6px;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .cal-month.is-page .cal-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    order: 1;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cal-month.is-page :global(.cal-header > .tooltip) {
+    order: 2;
+  }
+
+  .cal-month.is-page :global(.cal-header > .tooltip:last-of-type) {
+    order: 3;
+  }
+
+  .cal-month.is-page :global(.cal-title > .btn) {
+    height: auto;
+    min-height: 0;
+    padding: 2px 4px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--color-base-content);
+    line-height: 1.25;
+  }
+
+  .cal-month.is-page :global(.cal-title > .btn:first-child) {
+    font-size: 1.0625rem;
+    font-weight: 700;
+  }
+
+  .cal-month.is-page :global(.cal-title > .btn:last-of-type) {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--app-muted);
+  }
+
+  .cal-month.is-page :global(.cal-title > .btn:hover) {
+    background: var(--color-base-200);
+    color: var(--color-base-content);
+  }
+
+  .cal-month.is-page :global(.cal-title > .btn:focus-visible) {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  .cal-month.is-page .cal-summary {
+    font-size: 0.75rem;
+    color: var(--app-muted);
+    white-space: nowrap;
+  }
+
+  .cal-month.is-page :global(.cal-header > .tooltip .btn) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    min-height: 0;
+    padding: 0;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    font-size: 1rem;
+    line-height: 1;
+    transition: border-color var(--duration-fast) var(--ease-out-soft),
+      color var(--duration-fast) var(--ease-out-soft),
+      background-color var(--duration-fast) var(--ease-out-soft);
+  }
+
+  .cal-month.is-page :global(.cal-header > .tooltip .btn:hover) {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+    background: var(--color-base-100);
+  }
+
+  .cal-month.is-page :global(.cal-header > .tooltip .btn:focus-visible) {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  .cal-month.is-page .year-picker,
+  .cal-month.is-page .month-picker {
+    left: 0;
+    transform: none;
+    border-color: var(--color-base-300);
+    border-radius: var(--radius-box);
+    box-shadow: var(--app-shadow-pop);
+    z-index: 20;
+  }
+
+  .cal-month.is-page .cal-weekdays {
+    padding: 0;
+    border-bottom: 1px solid var(--color-base-300);
+    background: var(--color-base-100);
+  }
+
+  .cal-month.is-page .cal-weekday {
+    padding: 7px 9px;
+    text-align: left;
+    font-size: 0.6875rem;
+    letter-spacing: 0.05em;
+    color: var(--app-muted);
+  }
+
+  .cal-month.is-page .cal-grid {
+    gap: 0;
+    padding: 0;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
+  .cal-month.is-page .cal-day {
+    height: auto;
+    min-height: 92px;
+    padding: 8px 7px;
+    border: 0;
+    border-right: 1px solid var(--app-line);
+    border-bottom: 1px solid var(--app-line);
+    border-radius: 0;
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 4px;
+    text-align: left;
+    font-size: 0.8125rem;
+    transition: background-color var(--duration-fast) var(--ease-out-soft);
+  }
+
+  .cal-month.is-page .cal-day:nth-child(7n) {
+    border-right: 0;
+  }
+
+  .cal-month.is-page .cal-day:hover:not(.day-disabled):not(.day-selected) {
+    background: var(--color-base-200);
+  }
+
+  .cal-month.is-page .cal-day:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+    z-index: 1;
+  }
+
+  .cal-month.is-page .cal-day-blank {
+    background: var(--color-base-200);
+    cursor: default;
+  }
+
+  .cal-month.is-page .cal-day-blank:hover {
+    background: var(--color-base-200);
+  }
+
+  .cal-month.is-page .cal-day.day-today {
+    color: var(--color-base-content);
+    font-weight: inherit;
+    box-shadow: inset 0 0 0 1px var(--color-primary);
+  }
+
+  .cal-month.is-page .cal-day.day-today .day-num {
+    color: var(--color-primary);
+    font-weight: 700;
+  }
+
+  .cal-month.is-page .cal-day.day-selected {
+    background: var(--app-soft-primary);
+    color: var(--color-base-content);
+    font-weight: inherit;
+    box-shadow: inset 0 0 0 2px var(--color-primary);
+  }
+
+  .cal-month.is-page .cal-day.day-selected.day-today {
+    color: var(--color-base-content);
+  }
+
+  .cal-month.is-page .cal-day.day-weekend:not(.day-selected):not(.day-disabled) {
+    color: var(--app-muted-65);
+  }
+
+  .cal-month.is-page .day-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  .cal-month.is-page .day-num {
+    font-size: 0.8125rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cal-month.is-page .cal-day.day-selected .day-num {
+    color: var(--color-primary);
+  }
+
+  .cal-month.is-page .day-count {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background: var(--color-base-200);
+    color: var(--color-base-content);
+    font-size: 0.625rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cal-month.is-page .cal-day.day-selected .day-count {
+    background: var(--color-primary);
+    color: var(--color-primary-content);
+  }
+
+  .cal-month.is-page .day-lots {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .cal-month.is-page .day-lot {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    font-size: 0.65rem;
+    line-height: 1.25;
+  }
+
+  .cal-month.is-page .day-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    flex: none;
+    background: var(--color-base-300);
+  }
+
+  .cal-month.is-page .day-dot[data-u="expired"],
+  .cal-month.is-page .day-dot[data-u="today"] {
+    background: var(--color-error);
+  }
+
+  .cal-month.is-page .day-dot[data-u="alert_window"],
+  .cal-month.is-page .day-dot[data-u="next_30_days"] {
+    background: var(--color-warning);
+  }
+
+  .cal-month.is-page .day-dot[data-u="future"] {
+    background: var(--color-base-300);
+    border: 1px solid var(--app-field-line);
+  }
+
+  .cal-month.is-page .day-lot-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cal-month.is-page .day-more {
+    font-size: 0.625rem;
+    color: var(--app-muted);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .cal-month.is-page .cal-grid.is-changing.is-next {
+      animation: cal-month-next var(--duration-slow) var(--ease-out-soft);
+    }
+
+    .cal-month.is-page .cal-grid.is-changing.is-prev {
+      animation: cal-month-prev var(--duration-slow) var(--ease-out-soft);
+    }
+  }
+
+  @keyframes cal-month-next {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes cal-month-prev {
+    from {
+      opacity: 0;
+      transform: translateY(-5px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cal-month.is-page,
+    .cal-month.is-page .cal-grid,
+    .cal-month.is-page .cal-day {
+      animation: none !important;
+      transition: none !important;
+      animation-duration: 0.001ms !important;
+      transition-duration: 0.001ms !important;
+    }
   }
 </style>

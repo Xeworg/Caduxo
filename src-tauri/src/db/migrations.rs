@@ -1235,6 +1235,38 @@ fn build_migrator() -> Migrator {
     }
 }
 
+/// Metadata for one authored migration in the current supported lineage.
+#[derive(Debug, Clone)]
+pub(crate) struct MigrationLineageEntry {
+    pub version: i64,
+    pub description: String,
+    pub checksum: Vec<u8>,
+}
+
+/// Returns the latest schema version supported by this build.
+pub(crate) fn latest_schema_version() -> i64 {
+    MIGRATIONS
+        .iter()
+        .map(|(version, _, _)| *version)
+        .max()
+        .unwrap_or(0)
+}
+
+/// Returns the authoritative migration lineage derived from the same
+/// `build_migrator()` used by `run_migrations`: version, description, and
+/// sqlx-computed checksum for every authored migration.
+pub(crate) fn migration_lineage() -> Vec<MigrationLineageEntry> {
+    build_migrator()
+        .migrations
+        .iter()
+        .map(|migration| MigrationLineageEntry {
+            version: migration.version,
+            description: migration.description.to_string(),
+            checksum: migration.checksum.to_vec(),
+        })
+        .collect()
+}
+
 /// Opens a new SQLite pool connecting to `db_path`.
 pub async fn open_pool(db_path: &Path) -> Result<DbPool, sqlx::Error> {
     let opts = sqlite_options(db_path);

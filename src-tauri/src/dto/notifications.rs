@@ -48,6 +48,6 @@ pub struct NotificationLogResponse {
 #[derive(Debug, Clone, Deserialize)]
 pub struct MarkNotificationShownInput {
     pub expiry_lot_id: String,
-    /// Optional ISO date (YYYY-MM-DD). Defaults to today (UTC) when omitted.
+    /// Optional ISO date (YYYY-MM-DD). Defaults to today's local calendar date when omitted.
     pub notification_date: Option<String>,
 }

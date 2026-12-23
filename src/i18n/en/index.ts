@@ -13,6 +13,40 @@ const en: BaseTranslation = {
     settings: "Configuration",
   },
 
+  shell: {
+    brandAria: "Caduxo — go to dashboard",
+    navGroups: {
+      operation: "Operations",
+      data: "Data",
+    },
+    nav: {
+      sections: "Sections",
+      locations: "Locations",
+    },
+    store: {
+      caption: "Store",
+      changeAria: "Change store: {name}",
+      menuAria: "Stores",
+      none: "No stores",
+      loading: "Loading stores…",
+      inactive: "Inactive",
+      loadError: "Could not load stores.",
+      saveError: "Could not change store: {msg}",
+      noStoresHint: "Create a store from Locations.",
+    },
+    scan: {
+      formAria: "Search by barcode",
+      inputAria: "Barcode or SKU",
+      placeholder: "Scan or type a barcode…",
+      submit: "Search",
+      searching: "Searching…",
+      empty: "Enter or scan a barcode.",
+      error: "Search failed: {msg}",
+      noLots:
+        "Product {sku} exists but has no active lots in the selected store.",
+    },
+  },
+
   common: {
     loading: "Loading…",
     loadingWithDots: "Loading…",
@@ -114,6 +148,15 @@ const en: BaseTranslation = {
         minimize_to_tray: "Minimize to tray",
         exit_application: "Exit application",
       },
+    },
+    // Optional operating-system login startup (T4 / S1; Windows and Linux user
+    // sessions). Rendered from the OS plugin status; hidden on web/unsupported
+    // platforms.
+    windowsStartup: {
+      sectionTitle: "Automatic startup",
+      label: "Start with the operating system",
+      description:
+        "When enabled, Caduxo starts automatically when you sign in to your user account, on Windows or Linux. It does not run as a service and you can turn it off at any time.",
     },
   },
 
@@ -819,8 +862,8 @@ const en: BaseTranslation = {
   backupRestore: {
     pageTitle: "Backup & Restore",
     exportSection: "Export backup",
-    exportDesc: "Creates a full copy of your database at a location you choose. The app remains open and usable during export.",
-    exportButton: "Export database",
+    exportDesc: "Creates a complete .cadbk backup package from a consistent snapshot of your database, including committed data still in the SQLite write-ahead log. The app remains open and usable during export.",
+    exportButton: "Export .cadbk backup",
     exporting: "Exporting…",
     exportSuccess: "Backup saved to {path} ({kb} KB, schema v{schema}).",
     restoreSection: "Restore from backup",
@@ -828,9 +871,14 @@ const en: BaseTranslation = {
     restoreDesc: "This is a destructive operation.",
     restoreWarning: "Make sure you have an export of your current data before proceeding.",
     restoreDangerBanner: "⚠️ Restoring a backup cannot be undone. Current data will be permanently replaced.",
-    selectBackupFile: "Select backup file to restore",
+    selectBackupFile: "Select backup file to restore (.cadbk or older .db)",
     selecting: "Selecting…",
     backupValidated: "✅ Backup file validated",
+    legacyBackupValidated: "✅ Older backup validated — upgrade required",
+    legacyBackupNotice:
+      "This backup uses schema v{from}, an older supported Caduxo schema. Restoring will upgrade it to v{to} before replacing your current data.",
+    legacyRestoreConfirm:
+      "This backup will be upgraded from schema v{from} to v{to} before replacing your current data.",
     restoreConfirm: "Are you sure? This will permanently replace all current data with the backup.",
     restoreConfirmPrompt: "Are you sure? This will permanently replace all current data with the backup.",
     restoreButton: "Restore from this backup",
@@ -840,11 +888,13 @@ const en: BaseTranslation = {
     chooseDifferentFile: "Choose a different file",
     aboutSection: "About backups",
     includesQ: "What is included?",
-    includesA: "Full database copy including all stores, products, expiry lots, categories, settings, and history.",
+    includesA: "A complete standalone SQLite snapshot including all stores, products, expiry lots, categories, settings, and history, packaged as one .cadbk file. Committed WAL data is integrated into the database; no raw WAL file is bundled.",
+    formatsQ: "Which backup formats are supported?",
+    formatsA: ".cadbk backups exported by Caduxo, plus older plain SQLite .db, .sqlite, and .sqlite3 backups. Automatic pre-update snapshots remain plain .db files in the app's pre-update-backups folder.",
     howOftenQ: "How often should I back up?",
     howOftenA: "Regular backups are recommended before major changes like CSV imports or bulk lot operations.",
     whereQ: "Where should I save backups?",
-    whereA: "Any location you choose — external drive, cloud folder, or local directory. Standard SQLite files can be opened with most database tools.",
+    whereA: "Any location you choose — external drive, cloud folder, or local directory. Restore .cadbk files here, or select an older plain SQLite backup; older .db files are still accepted.",
     locationQ: "Current database location",
     locationA: "The active database is stored in the app's local data directory. The backup export lets you choose where to save your copy.",
     // Localized check messages emitted by the backup-restore backend. The
@@ -864,6 +914,20 @@ const en: BaseTranslation = {
       schemaCheckFailed: "Schema check failed to run",
       schemaVersionInvalid: "Schema version {v} is not a valid Caduxo database",
       schemaVersionCompatible: "Schema version is compatible",
+      migrationHistoryInvalid: "Migration history is not a valid Caduxo lineage",
+      schemaVersionUnsupported:
+        "Schema version {v} is newer than this app supports (maximum {max})",
+      foreignKeyCheckFailed: "Foreign-key integrity check failed",
+      sourceSidecarsPresent:
+        "Backup has pending SQLite sidecar state ({sidecars}); export a fresh self-contained backup before restoring.",
+      legacyUpgradeRequired:
+        "Legacy backup schema v{from} will be upgraded to v{to} on restore",
+      packageValid: "Valid Caduxo backup package",
+      packageHeaderInvalid: "Caduxo backup package header or metadata is invalid",
+      packageVersionUnsupported: "Caduxo backup package version is not supported",
+      packageLengthMismatch: "Caduxo backup package is incomplete or has trailing data",
+      packageChecksumMismatch:
+        "Caduxo backup package checksum does not match (file is corrupt or incomplete)",
     },
   },
 
@@ -911,6 +975,17 @@ const en: BaseTranslation = {
     invalid: "Invalid",
     importLog: "Import Log",
     importButton: "Import {n} Products",
+    importButtonCreate: "Create {n} product",
+    importButtonCreate_plural: "Create {n} products",
+    importButtonAttach: "Attach {n} barcode",
+    importButtonAttach_plural: "Attach {n} barcodes",
+    importButtonMixed: "Create {create} · attach {attach}",
+    productsToCreate: "Products to create",
+    barcodesToAttach: "Barcodes to attach",
+    alreadyAttached: "Already attached",
+    attached: "Attached",
+    repeatSkuHint:
+      "Repeat the same SKU on multiple rows with different UPCs to attach them to one product; no additional column is needed.",
     importing: "Importing…",
     importAnotherFile: "Import Another File",
     selectFileAction: "Click to select a CSV file from your device",
@@ -935,6 +1010,8 @@ const en: BaseTranslation = {
       unknownUnit: "Unknown unit",
       releasedSku: "Released SKU",
       releasedBarcode: "Released barcode",
+      attach: "Attach",
+      alreadyAttached: "Attached",
     },
     // Released SKU/barcode: advisory notices for rows whose identifier was
     // previously associated with a retired product. These rows pass through
@@ -952,15 +1029,20 @@ const en: BaseTranslation = {
       unknownUnitSuggest: 'Not in catalog — suggested: {suggested}',
       releasedSkuNotice: 'This SKU was released from a retired product — it will be reused.',
       releasedBarcodeNotice: 'This barcode was released from a retired product — it will be reused.',
+      attachToExisting: 'Barcode will be attached to existing SKU <code>{sku}</code>',
+      attachToNew: 'Barcode will be attached to the new SKU <code>{sku}</code>',
+      barcodeAlreadyAttached: 'Barcode is already attached to SKU <code>{sku}</code>',
     },
     // Import result actions
     actions: {
       created: "Created",
       updated: "Updated",
+      attached: "Attached",
       skipped: "Skipped",
       invalid: "Invalid",
       skuCreated: "SKU {sku} created",
       skuUpdated: "SKU {sku} updated",
+      skuAttached: "Barcode attached to SKU {sku}",
     },
     // Localized reason codes emitted by the backend. The frontend
     // dispatches on the matching code in `src-tauri/src/services/csv_io.rs`
@@ -971,6 +1053,7 @@ const en: BaseTranslation = {
       requiredFieldSku: "Required field missing: SKU",
       requiredFieldDescription: "Required field missing: description",
       skuAlreadyExists: "SKU {sku} already exists",
+      barcodeAlreadyAttached: "Barcode already attached to SKU {sku}",
       skuConflictManual: "SKU conflict requires manual resolution",
       barcodeBelongsToOtherProduct:
         "Barcode {barcode} belongs to another product",
@@ -1228,6 +1311,26 @@ const en: BaseTranslation = {
   notification: {
     titlePrefix: "⚠️ Expiry alert: ",
     bodyTemplate: "{qty} expires on {expiry_date} · {location}",
+    inAppTitle: "Expiry alerts",
+    fallback: {
+      permissionDenied:
+        "System notifications are unavailable, so this alert is shown here.",
+      nativeSendFailed:
+        "The system notification could not be sent, so this alert is shown here.",
+      nativeUnconfirmed:
+        "System toast delivery could not be confirmed, so this alert is shown here.",
+    },
+    failure: {
+      permissionDenied:
+        "System notifications are blocked. Enable notifications in system settings or keep using these in-app alerts.",
+      permissionError:
+        "Could not check system notification permission. Check system settings and retry.",
+      pollFailed: "Could not check due expiry alerts. Retry to check again.",
+      dispatchFailed:
+        "Could not send a system notification. The affected alert is shown in the app.",
+      markFailed:
+        "Could not record an alert as shown. Retry to save its status.",
+    },
   },
 
   pdf: {
@@ -1423,6 +1526,23 @@ const en: BaseTranslation = {
       "exit:return_to_supplier": "Return to supplier",
       "exit:inventory_adjustment": "Inventory adjustment",
       "exit:other": "Other",
+    },
+  },
+
+  updater: {
+    dialogTitle: "Update available",
+    availableMessage: "Caduxo {version} is available to install.",
+    notesLabel: "Release notes",
+    noNotes: "No release notes were provided.",
+    updateNow: "Update now",
+    later: "Later",
+    installingLabel:
+      "Downloading, backing up your data, and installing the update…",
+    errorTitle: "Update failed",
+    backupPathLabel: "Retained database backup: {path}",
+    close: "Close",
+    errors: {
+      generic: "The update could not be completed. Your data was not changed.",
     },
   },
 

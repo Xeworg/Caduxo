@@ -68,7 +68,7 @@
 </script>
 
 <div
-  class="alert {variantClass} alert-soft motion-reduce:transition-none"
+  class="alert cx-alert {variantClass} alert-soft motion-reduce:transition-none"
   role={effectiveRole}
   aria-label={ariaLabel}
 >
@@ -148,3 +148,35 @@
     </button>
   {/if}
 </div>
+
+<style>
+  .cx-alert {
+    border: 1px solid var(--color-base-300);
+    border-left: 4px solid var(--color-primary);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    box-shadow: none;
+  }
+
+  .cx-alert.alert-success {
+    background: var(--app-soft-success);
+    border-left-color: var(--color-success);
+  }
+
+  .cx-alert.alert-warning {
+    background: var(--app-soft-warning);
+    border-left-color: var(--color-warning);
+  }
+
+  .cx-alert.alert-error {
+    background: var(--app-soft-error);
+    border-left-color: var(--color-error);
+    color: var(--color-base-content);
+  }
+
+  .cx-alert.alert-info {
+    background: var(--app-soft-info);
+    border-left-color: var(--color-info);
+  }
+</style>

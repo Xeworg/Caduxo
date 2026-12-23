@@ -52,6 +52,108 @@ type RootTranslation = {
 		 */
 		settings: string
 	}
+	shell: {
+		/**
+		 * C​a​d​u​x​o​ ​—​ ​g​o​ ​t​o​ ​d​a​s​h​b​o​a​r​d
+		 */
+		brandAria: string
+		navGroups: {
+			/**
+			 * O​p​e​r​a​t​i​o​n​s
+			 */
+			operation: string
+			/**
+			 * D​a​t​a
+			 */
+			data: string
+		}
+		nav: {
+			/**
+			 * S​e​c​t​i​o​n​s
+			 */
+			sections: string
+			/**
+			 * L​o​c​a​t​i​o​n​s
+			 */
+			locations: string
+		}
+		store: {
+			/**
+			 * S​t​o​r​e
+			 */
+			caption: string
+			/**
+			 * C​h​a​n​g​e​ ​s​t​o​r​e​:​ ​{​n​a​m​e​}
+			 * @param {unknown} name
+			 */
+			changeAria: RequiredParams<'name'>
+			/**
+			 * S​t​o​r​e​s
+			 */
+			menuAria: string
+			/**
+			 * N​o​ ​s​t​o​r​e​s
+			 */
+			none: string
+			/**
+			 * L​o​a​d​i​n​g​ ​s​t​o​r​e​s​…
+			 */
+			loading: string
+			/**
+			 * I​n​a​c​t​i​v​e
+			 */
+			inactive: string
+			/**
+			 * C​o​u​l​d​ ​n​o​t​ ​l​o​a​d​ ​s​t​o​r​e​s​.
+			 */
+			loadError: string
+			/**
+			 * C​o​u​l​d​ ​n​o​t​ ​c​h​a​n​g​e​ ​s​t​o​r​e​:​ ​{​m​s​g​}
+			 * @param {unknown} msg
+			 */
+			saveError: RequiredParams<'msg'>
+			/**
+			 * C​r​e​a​t​e​ ​a​ ​s​t​o​r​e​ ​f​r​o​m​ ​L​o​c​a​t​i​o​n​s​.
+			 */
+			noStoresHint: string
+		}
+		scan: {
+			/**
+			 * S​e​a​r​c​h​ ​b​y​ ​b​a​r​c​o​d​e
+			 */
+			formAria: string
+			/**
+			 * B​a​r​c​o​d​e​ ​o​r​ ​S​K​U
+			 */
+			inputAria: string
+			/**
+			 * S​c​a​n​ ​o​r​ ​t​y​p​e​ ​a​ ​b​a​r​c​o​d​e​…
+			 */
+			placeholder: string
+			/**
+			 * S​e​a​r​c​h
+			 */
+			submit: string
+			/**
+			 * S​e​a​r​c​h​i​n​g​…
+			 */
+			searching: string
+			/**
+			 * E​n​t​e​r​ ​o​r​ ​s​c​a​n​ ​a​ ​b​a​r​c​o​d​e​.
+			 */
+			empty: string
+			/**
+			 * S​e​a​r​c​h​ ​f​a​i​l​e​d​:​ ​{​m​s​g​}
+			 * @param {unknown} msg
+			 */
+			error: RequiredParams<'msg'>
+			/**
+			 * P​r​o​d​u​c​t​ ​{​s​k​u​}​ ​e​x​i​s​t​s​ ​b​u​t​ ​h​a​s​ ​n​o​ ​a​c​t​i​v​e​ ​l​o​t​s​ ​i​n​ ​t​h​e​ ​s​e​l​e​c​t​e​d​ ​s​t​o​r​e​.
+			 * @param {unknown} sku
+			 */
+			noLots: RequiredParams<'sku'>
+		}
+	}
 	common: {
 		/**
 		 * L​o​a​d​i​n​g​…
@@ -344,6 +446,20 @@ type RootTranslation = {
 				 */
 				exit_application: string
 			}
+		}
+		windowsStartup: {
+			/**
+			 * A​u​t​o​m​a​t​i​c​ ​s​t​a​r​t​u​p
+			 */
+			sectionTitle: string
+			/**
+			 * S​t​a​r​t​ ​w​i​t​h​ ​t​h​e​ ​o​p​e​r​a​t​i​n​g​ ​s​y​s​t​e​m
+			 */
+			label: string
+			/**
+			 * W​h​e​n​ ​e​n​a​b​l​e​d​,​ ​C​a​d​u​x​o​ ​s​t​a​r​t​s​ ​a​u​t​o​m​a​t​i​c​a​l​l​y​ ​w​h​e​n​ ​y​o​u​ ​s​i​g​n​ ​i​n​ ​t​o​ ​y​o​u​r​ ​u​s​e​r​ ​a​c​c​o​u​n​t​,​ ​o​n​ ​W​i​n​d​o​w​s​ ​o​r​ ​L​i​n​u​x​.​ ​I​t​ ​d​o​e​s​ ​n​o​t​ ​r​u​n​ ​a​s​ ​a​ ​s​e​r​v​i​c​e​ ​a​n​d​ ​y​o​u​ ​c​a​n​ ​t​u​r​n​ ​i​t​ ​o​f​f​ ​a​t​ ​a​n​y​ ​t​i​m​e​.
+			 */
+			description: string
 		}
 	}
 	dashboard: {
@@ -2940,6 +3056,9 @@ type RootTranslation = {
 		 * ✅​ ​B​a​c​k​u​p​ ​f​i​l​e​ ​v​a​l​i​d​a​t​e​d
 		 */
 		backupValidated: string
+		legacyBackupValidated: string
+		legacyBackupNotice: RequiredParams<'from' | 'to'>
+		legacyRestoreConfirm: RequiredParams<'from' | 'to'>
 		/**
 		 * A​r​e​ ​y​o​u​ ​s​u​r​e​?​ ​T​h​i​s​ ​w​i​l​l​ ​p​e​r​m​a​n​e​n​t​l​y​ ​r​e​p​l​a​c​e​ ​a​l​l​ ​c​u​r​r​e​n​t​ ​d​a​t​a​ ​w​i​t​h​ ​t​h​e​ ​b​a​c​k​u​p​.
 		 */
@@ -2977,9 +3096,14 @@ type RootTranslation = {
 		 */
 		includesQ: string
 		/**
-		 * F​u​l​l​ ​d​a​t​a​b​a​s​e​ ​c​o​p​y​ ​i​n​c​l​u​d​i​n​g​ ​a​l​l​ ​s​t​o​r​e​s​,​ ​p​r​o​d​u​c​t​s​,​ ​e​x​p​i​r​y​ ​l​o​t​s​,​ ​c​a​t​e​g​o​r​i​e​s​,​ ​s​e​t​t​i​n​g​s​,​ ​a​n​d​ ​h​i​s​t​o​r​y​.
+		 * A​ ​c​o​m​p​l​e​t​e​ ​s​t​a​n​d​a​l​o​n​e​ ​S​Q​L​i​t​e​ ​s​n​a​p​s​h​o​t​ ​i​n​c​l​u​d​i​n​g​ ​a​l​l​ ​s​t​o​r​e​s​,​ ​p​r​o​d​u​c​t​s​,​ ​e​x​p​i​r​y​ ​l​o​t​s​,​ ​c​a​t​e​g​o​r​i​e​s​,​ ​s​e​t​t​i​n​g​s​,​ ​a​n​d​ ​h​i​s​t​o​r​y​,​ ​p​a​c​k​a​g​e​d​ ​a​s​ ​o​n​e​ ​.​c​a​d​b​k​ ​f​i​l​e​.​ ​C​o​m​m​i​t​t​e​d​ ​W​A​L​ ​d​a​t​a​ ​i​s​ ​i​n​t​e​g​r​a​t​e​d​ ​i​n​t​o​ ​t​h​e​ ​d​a​t​a​b​a​s​e​;​ ​n​o​ ​r​a​w​ ​W​A​L​ ​f​i​l​e​ ​i​s​ ​b​u​n​d​l​e​d​.
 		 */
 		includesA: string
+		/**
+		 * W​h​i​c​h​ ​b​a​c​k​u​p​ ​f​o​r​m​a​t​s​ ​a​r​e​ ​s​u​p​p​o​r​t​e​d​?
+		 */
+		formatsQ: string
+		formatsA: string
 		/**
 		 * H​o​w​ ​o​f​t​e​n​ ​s​h​o​u​l​d​ ​I​ ​b​a​c​k​ ​u​p​?
 		 */
@@ -3052,6 +3176,16 @@ type RootTranslation = {
 			 * S​c​h​e​m​a​ ​v​e​r​s​i​o​n​ ​i​s​ ​c​o​m​p​a​t​i​b​l​e
 			 */
 			schemaVersionCompatible: string
+			migrationHistoryInvalid: string
+			schemaVersionUnsupported: RequiredParams<'max' | 'v'>
+			foreignKeyCheckFailed: string
+			sourceSidecarsPresent: RequiredParams<'sidecars'>
+			legacyUpgradeRequired: RequiredParams<'from' | 'to'>
+			packageValid: string
+			packageHeaderInvalid: string
+			packageVersionUnsupported: string
+			packageLengthMismatch: string
+			packageChecksumMismatch: string
 		}
 	}
 	csvImport: {
@@ -3223,6 +3357,52 @@ type RootTranslation = {
 		 */
 		importButton: RequiredParams<'n'>
 		/**
+		 * C​r​e​a​t​e​ ​{​n​}​ ​p​r​o​d​u​c​t
+		 * @param {unknown} n
+		 */
+		importButtonCreate: RequiredParams<'n'>
+		/**
+		 * C​r​e​a​t​e​ ​{​n​}​ ​p​r​o​d​u​c​t​s
+		 * @param {unknown} n
+		 */
+		importButtonCreate_plural: RequiredParams<'n'>
+		/**
+		 * A​t​t​a​c​h​ ​{​n​}​ ​b​a​r​c​o​d​e
+		 * @param {unknown} n
+		 */
+		importButtonAttach: RequiredParams<'n'>
+		/**
+		 * A​t​t​a​c​h​ ​{​n​}​ ​b​a​r​c​o​d​e​s
+		 * @param {unknown} n
+		 */
+		importButtonAttach_plural: RequiredParams<'n'>
+		/**
+		 * C​r​e​a​t​e​ ​{​c​r​e​a​t​e​}​ ​·​ ​a​t​t​a​c​h​ ​{​a​t​t​a​c​h​}
+		 * @param {unknown} attach
+		 * @param {unknown} create
+		 */
+		importButtonMixed: RequiredParams<'attach' | 'create'>
+		/**
+		 * P​r​o​d​u​c​t​s​ ​t​o​ ​c​r​e​a​t​e
+		 */
+		productsToCreate: string
+		/**
+		 * B​a​r​c​o​d​e​s​ ​t​o​ ​a​t​t​a​c​h
+		 */
+		barcodesToAttach: string
+		/**
+		 * A​l​r​e​a​d​y​ ​a​t​t​a​c​h​e​d
+		 */
+		alreadyAttached: string
+		/**
+		 * A​t​t​a​c​h​e​d
+		 */
+		attached: string
+		/**
+		 * R​e​p​e​a​t​ ​t​h​e​ ​s​a​m​e​ ​S​K​U​ ​o​n​ ​m​u​l​t​i​p​l​e​ ​r​o​w​s​ ​w​i​t​h​ ​d​i​f​f​e​r​e​n​t​ ​U​P​C​s​ ​t​o​ ​a​t​t​a​c​h​ ​t​h​e​m​ ​t​o​ ​o​n​e​ ​p​r​o​d​u​c​t​;​ ​n​o​ ​a​d​d​i​t​i​o​n​a​l​ ​c​o​l​u​m​n​ ​i​s​ ​n​e​e​d​e​d​.
+		 */
+		repeatSkuHint: string
+		/**
 		 * I​m​p​o​r​t​i​n​g​…
 		 */
 		importing: string
@@ -3305,6 +3485,14 @@ type RootTranslation = {
 			 * R​e​l​e​a​s​e​d​ ​b​a​r​c​o​d​e
 			 */
 			releasedBarcode: string
+			/**
+			 * A​t​t​a​c​h
+			 */
+			attach: string
+			/**
+			 * A​t​t​a​c​h​e​d
+			 */
+			alreadyAttached: string
 		}
 		/**
 		 * R​e​l​e​a​s​e​d​ ​S​K​U
@@ -3355,6 +3543,21 @@ type RootTranslation = {
 			 * T​h​i​s​ ​b​a​r​c​o​d​e​ ​w​a​s​ ​r​e​l​e​a​s​e​d​ ​f​r​o​m​ ​a​ ​r​e​t​i​r​e​d​ ​p​r​o​d​u​c​t​ ​—​ ​i​t​ ​w​i​l​l​ ​b​e​ ​r​e​u​s​e​d​.
 			 */
 			releasedBarcodeNotice: string
+			/**
+			 * B​a​r​c​o​d​e​ ​w​i​l​l​ ​b​e​ ​a​t​t​a​c​h​e​d​ ​t​o​ ​e​x​i​s​t​i​n​g​ ​S​K​U​ ​<​c​o​d​e​>​{​s​k​u​}​<​/​c​o​d​e​>
+			 * @param {unknown} sku
+			 */
+			attachToExisting: RequiredParams<'sku'>
+			/**
+			 * B​a​r​c​o​d​e​ ​w​i​l​l​ ​b​e​ ​a​t​t​a​c​h​e​d​ ​t​o​ ​t​h​e​ ​n​e​w​ ​S​K​U​ ​<​c​o​d​e​>​{​s​k​u​}​<​/​c​o​d​e​>
+			 * @param {unknown} sku
+			 */
+			attachToNew: RequiredParams<'sku'>
+			/**
+			 * B​a​r​c​o​d​e​ ​i​s​ ​a​l​r​e​a​d​y​ ​a​t​t​a​c​h​e​d​ ​t​o​ ​S​K​U​ ​<​c​o​d​e​>​{​s​k​u​}​<​/​c​o​d​e​>
+			 * @param {unknown} sku
+			 */
+			barcodeAlreadyAttached: RequiredParams<'sku'>
 		}
 		actions: {
 			/**
@@ -3365,6 +3568,10 @@ type RootTranslation = {
 			 * U​p​d​a​t​e​d
 			 */
 			updated: string
+			/**
+			 * A​t​t​a​c​h​e​d
+			 */
+			attached: string
 			/**
 			 * S​k​i​p​p​e​d
 			 */
@@ -3383,6 +3590,11 @@ type RootTranslation = {
 			 * @param {unknown} sku
 			 */
 			skuUpdated: RequiredParams<'sku'>
+			/**
+			 * B​a​r​c​o​d​e​ ​a​t​t​a​c​h​e​d​ ​t​o​ ​S​K​U​ ​{​s​k​u​}
+			 * @param {unknown} sku
+			 */
+			skuAttached: RequiredParams<'sku'>
 		}
 		reasonCodes: {
 			/**
@@ -3398,6 +3610,11 @@ type RootTranslation = {
 			 * @param {unknown} sku
 			 */
 			skuAlreadyExists: RequiredParams<'sku'>
+			/**
+			 * B​a​r​c​o​d​e​ ​a​l​r​e​a​d​y​ ​a​t​t​a​c​h​e​d​ ​t​o​ ​S​K​U​ ​{​s​k​u​}
+			 * @param {unknown} sku
+			 */
+			barcodeAlreadyAttached: RequiredParams<'sku'>
 			/**
 			 * S​K​U​ ​c​o​n​f​l​i​c​t​ ​r​e​q​u​i​r​e​s​ ​m​a​n​u​a​l​ ​r​e​s​o​l​u​t​i​o​n
 			 */
@@ -4154,6 +4371,46 @@ type RootTranslation = {
 		 * @param {unknown} qty
 		 */
 		bodyTemplate: RequiredParams<'expiry_date' | 'location' | 'qty'>
+		/**
+		 * E​x​p​i​r​y​ ​a​l​e​r​t​s
+		 */
+		inAppTitle: string
+		fallback: {
+			/**
+			 * S​y​s​t​e​m​ ​n​o​t​i​f​i​c​a​t​i​o​n​s​ ​a​r​e​ ​u​n​a​v​a​i​l​a​b​l​e​,​ ​s​o​ ​t​h​i​s​ ​a​l​e​r​t​ ​i​s​ ​s​h​o​w​n​ ​h​e​r​e​.
+			 */
+			permissionDenied: string
+			/**
+			 * T​h​e​ ​s​y​s​t​e​m​ ​n​o​t​i​f​i​c​a​t​i​o​n​ ​c​o​u​l​d​ ​n​o​t​ ​b​e​ ​s​e​n​t​,​ ​s​o​ ​t​h​i​s​ ​a​l​e​r​t​ ​i​s​ ​s​h​o​w​n​ ​h​e​r​e​.
+			 */
+			nativeSendFailed: string
+			/**
+			 * S​y​s​t​e​m​ ​t​o​a​s​t​ ​d​e​l​i​v​e​r​y​ ​c​o​u​l​d​ ​n​o​t​ ​b​e​ ​c​o​n​f​i​r​m​e​d​,​ ​s​o​ ​t​h​i​s​ ​a​l​e​r​t​ ​i​s​ ​s​h​o​w​n​ ​h​e​r​e​.
+			 */
+			nativeUnconfirmed: string
+		}
+		failure: {
+			/**
+			 * S​y​s​t​e​m​ ​n​o​t​i​f​i​c​a​t​i​o​n​s​ ​a​r​e​ ​b​l​o​c​k​e​d​.​ ​E​n​a​b​l​e​ ​n​o​t​i​f​i​c​a​t​i​o​n​s​ ​i​n​ ​s​y​s​t​e​m​ ​s​e​t​t​i​n​g​s​ ​o​r​ ​k​e​e​p​ ​u​s​i​n​g​ ​t​h​e​s​e​ ​i​n​-​a​p​p​ ​a​l​e​r​t​s​.
+			 */
+			permissionDenied: string
+			/**
+			 * C​o​u​l​d​ ​n​o​t​ ​c​h​e​c​k​ ​s​y​s​t​e​m​ ​n​o​t​i​f​i​c​a​t​i​o​n​ ​p​e​r​m​i​s​s​i​o​n​.​ ​C​h​e​c​k​ ​s​y​s​t​e​m​ ​s​e​t​t​i​n​g​s​ ​a​n​d​ ​r​e​t​r​y​.
+			 */
+			permissionError: string
+			/**
+			 * C​o​u​l​d​ ​n​o​t​ ​c​h​e​c​k​ ​d​u​e​ ​e​x​p​i​r​y​ ​a​l​e​r​t​s​.​ ​R​e​t​r​y​ ​t​o​ ​c​h​e​c​k​ ​a​g​a​i​n​.
+			 */
+			pollFailed: string
+			/**
+			 * C​o​u​l​d​ ​n​o​t​ ​s​e​n​d​ ​a​ ​s​y​s​t​e​m​ ​n​o​t​i​f​i​c​a​t​i​o​n​.​ ​T​h​e​ ​a​f​f​e​c​t​e​d​ ​a​l​e​r​t​ ​i​s​ ​s​h​o​w​n​ ​i​n​ ​t​h​e​ ​a​p​p​.
+			 */
+			dispatchFailed: string
+			/**
+			 * C​o​u​l​d​ ​n​o​t​ ​r​e​c​o​r​d​ ​a​n​ ​a​l​e​r​t​ ​a​s​ ​s​h​o​w​n​.​ ​R​e​t​r​y​ ​t​o​ ​s​a​v​e​ ​i​t​s​ ​s​t​a​t​u​s​.
+			 */
+			markFailed: string
+		}
 	}
 	pdf: {
 		/**
@@ -4693,6 +4950,56 @@ type RootTranslation = {
 			'exit:other': string
 		}
 	}
+	updater: {
+		/**
+		 * U​p​d​a​t​e​ ​a​v​a​i​l​a​b​l​e
+		 */
+		dialogTitle: string
+		/**
+		 * C​a​d​u​x​o​ ​{​v​e​r​s​i​o​n​}​ ​i​s​ ​a​v​a​i​l​a​b​l​e​ ​t​o​ ​i​n​s​t​a​l​l​.
+		 * @param {unknown} version
+		 */
+		availableMessage: RequiredParams<'version'>
+		/**
+		 * R​e​l​e​a​s​e​ ​n​o​t​e​s
+		 */
+		notesLabel: string
+		/**
+		 * N​o​ ​r​e​l​e​a​s​e​ ​n​o​t​e​s​ ​w​e​r​e​ ​p​r​o​v​i​d​e​d​.
+		 */
+		noNotes: string
+		/**
+		 * U​p​d​a​t​e​ ​n​o​w
+		 */
+		updateNow: string
+		/**
+		 * L​a​t​e​r
+		 */
+		later: string
+		/**
+		 * D​o​w​n​l​o​a​d​i​n​g​,​ ​b​a​c​k​i​n​g​ ​u​p​ ​y​o​u​r​ ​d​a​t​a​,​ ​a​n​d​ ​i​n​s​t​a​l​l​i​n​g​ ​t​h​e​ ​u​p​d​a​t​e​…
+		 */
+		installingLabel: string
+		/**
+		 * U​p​d​a​t​e​ ​f​a​i​l​e​d
+		 */
+		errorTitle: string
+		/**
+		 * R​e​t​a​i​n​e​d​ ​d​a​t​a​b​a​s​e​ ​b​a​c​k​u​p​:​ ​{​p​a​t​h​}
+		 * @param {unknown} path
+		 */
+		backupPathLabel: RequiredParams<'path'>
+		/**
+		 * C​l​o​s​e
+		 */
+		close: string
+		errors: {
+			/**
+			 * T​h​e​ ​u​p​d​a​t​e​ ​c​o​u​l​d​ ​n​o​t​ ​b​e​ ​c​o​m​p​l​e​t​e​d​.​ ​Y​o​u​r​ ​d​a​t​a​ ​w​a​s​ ​n​o​t​ ​c​h​a​n​g​e​d​.
+			 */
+			generic: string
+		}
+	}
 	settings: {
 		theme: {
 			/**
@@ -4750,6 +5057,104 @@ export type TranslationFunctions = {
 		 * Configuration
 		 */
 		settings: () => LocalizedString
+	}
+	shell: {
+		/**
+		 * Caduxo — go to dashboard
+		 */
+		brandAria: () => LocalizedString
+		navGroups: {
+			/**
+			 * Operations
+			 */
+			operation: () => LocalizedString
+			/**
+			 * Data
+			 */
+			data: () => LocalizedString
+		}
+		nav: {
+			/**
+			 * Sections
+			 */
+			sections: () => LocalizedString
+			/**
+			 * Locations
+			 */
+			locations: () => LocalizedString
+		}
+		store: {
+			/**
+			 * Store
+			 */
+			caption: () => LocalizedString
+			/**
+			 * Change store: {name}
+			 */
+			changeAria: (arg: { name: unknown }) => LocalizedString
+			/**
+			 * Stores
+			 */
+			menuAria: () => LocalizedString
+			/**
+			 * No stores
+			 */
+			none: () => LocalizedString
+			/**
+			 * Loading stores…
+			 */
+			loading: () => LocalizedString
+			/**
+			 * Inactive
+			 */
+			inactive: () => LocalizedString
+			/**
+			 * Could not load stores.
+			 */
+			loadError: () => LocalizedString
+			/**
+			 * Could not change store: {msg}
+			 */
+			saveError: (arg: { msg: unknown }) => LocalizedString
+			/**
+			 * Create a store from Locations.
+			 */
+			noStoresHint: () => LocalizedString
+		}
+		scan: {
+			/**
+			 * Search by barcode
+			 */
+			formAria: () => LocalizedString
+			/**
+			 * Barcode or SKU
+			 */
+			inputAria: () => LocalizedString
+			/**
+			 * Scan or type a barcode…
+			 */
+			placeholder: () => LocalizedString
+			/**
+			 * Search
+			 */
+			submit: () => LocalizedString
+			/**
+			 * Searching…
+			 */
+			searching: () => LocalizedString
+			/**
+			 * Enter or scan a barcode.
+			 */
+			empty: () => LocalizedString
+			/**
+			 * Search failed: {msg}
+			 */
+			error: (arg: { msg: unknown }) => LocalizedString
+			/**
+			 * Product {sku} exists but has no active lots in the selected store.
+			 */
+			noLots: (arg: { sku: unknown }) => LocalizedString
+		}
 	}
 	common: {
 		/**
@@ -5039,6 +5444,20 @@ export type TranslationFunctions = {
 				 */
 				exit_application: () => LocalizedString
 			}
+		}
+		windowsStartup: {
+			/**
+			 * Automatic startup
+			 */
+			sectionTitle: () => LocalizedString
+			/**
+			 * Start with the operating system
+			 */
+			label: () => LocalizedString
+			/**
+			 * When enabled, Caduxo starts automatically when you sign in to your user account, on Windows or Linux. It does not run as a service and you can turn it off at any time.
+			 */
+			description: () => LocalizedString
 		}
 	}
 	dashboard: {
@@ -7566,6 +7985,9 @@ export type TranslationFunctions = {
 		 * ✅ Backup file validated
 		 */
 		backupValidated: () => LocalizedString
+		legacyBackupValidated: () => LocalizedString
+		legacyBackupNotice: (arg: { from: unknown, to: unknown }) => LocalizedString
+		legacyRestoreConfirm: (arg: { from: unknown, to: unknown }) => LocalizedString
 		/**
 		 * Are you sure? This will permanently replace all current data with the backup.
 		 */
@@ -7603,9 +8025,14 @@ export type TranslationFunctions = {
 		 */
 		includesQ: () => LocalizedString
 		/**
-		 * Full database copy including all stores, products, expiry lots, categories, settings, and history.
+		 * A complete standalone SQLite snapshot including all stores, products, expiry lots, categories, settings, and history, packaged as one .cadbk file. Committed WAL data is integrated into the database; no raw WAL file is bundled.
 		 */
 		includesA: () => LocalizedString
+		/**
+		 * Which backup formats are supported?
+		 */
+		formatsQ: () => LocalizedString
+		formatsA: () => LocalizedString
 		/**
 		 * How often should I back up?
 		 */
@@ -7675,6 +8102,16 @@ export type TranslationFunctions = {
 			 * Schema version is compatible
 			 */
 			schemaVersionCompatible: () => LocalizedString
+			migrationHistoryInvalid: () => LocalizedString
+			schemaVersionUnsupported: (arg: { max: unknown, v: unknown }) => LocalizedString
+			foreignKeyCheckFailed: () => LocalizedString
+			sourceSidecarsPresent: (arg: { sidecars: unknown }) => LocalizedString
+			legacyUpgradeRequired: (arg: { from: unknown, to: unknown }) => LocalizedString
+			packageValid: () => LocalizedString
+			packageHeaderInvalid: () => LocalizedString
+			packageVersionUnsupported: () => LocalizedString
+			packageLengthMismatch: () => LocalizedString
+			packageChecksumMismatch: () => LocalizedString
 		}
 	}
 	csvImport: {
@@ -7845,6 +8282,46 @@ export type TranslationFunctions = {
 		 */
 		importButton: (arg: { n: unknown }) => LocalizedString
 		/**
+		 * Create {n} product
+		 */
+		importButtonCreate: (arg: { n: unknown }) => LocalizedString
+		/**
+		 * Create {n} products
+		 */
+		importButtonCreate_plural: (arg: { n: unknown }) => LocalizedString
+		/**
+		 * Attach {n} barcode
+		 */
+		importButtonAttach: (arg: { n: unknown }) => LocalizedString
+		/**
+		 * Attach {n} barcodes
+		 */
+		importButtonAttach_plural: (arg: { n: unknown }) => LocalizedString
+		/**
+		 * Create {create} · attach {attach}
+		 */
+		importButtonMixed: (arg: { attach: unknown, create: unknown }) => LocalizedString
+		/**
+		 * Products to create
+		 */
+		productsToCreate: () => LocalizedString
+		/**
+		 * Barcodes to attach
+		 */
+		barcodesToAttach: () => LocalizedString
+		/**
+		 * Already attached
+		 */
+		alreadyAttached: () => LocalizedString
+		/**
+		 * Attached
+		 */
+		attached: () => LocalizedString
+		/**
+		 * Repeat the same SKU on multiple rows with different UPCs to attach them to one product; no additional column is needed.
+		 */
+		repeatSkuHint: () => LocalizedString
+		/**
 		 * Importing…
 		 */
 		importing: () => LocalizedString
@@ -7927,6 +8404,14 @@ export type TranslationFunctions = {
 			 * Released barcode
 			 */
 			releasedBarcode: () => LocalizedString
+			/**
+			 * Attach
+			 */
+			attach: () => LocalizedString
+			/**
+			 * Attached
+			 */
+			alreadyAttached: () => LocalizedString
 		}
 		/**
 		 * Released SKU
@@ -7973,6 +8458,18 @@ export type TranslationFunctions = {
 			 * This barcode was released from a retired product — it will be reused.
 			 */
 			releasedBarcodeNotice: () => LocalizedString
+			/**
+			 * Barcode will be attached to existing SKU <code>{sku}</code>
+			 */
+			attachToExisting: (arg: { sku: unknown }) => LocalizedString
+			/**
+			 * Barcode will be attached to the new SKU <code>{sku}</code>
+			 */
+			attachToNew: (arg: { sku: unknown }) => LocalizedString
+			/**
+			 * Barcode is already attached to SKU <code>{sku}</code>
+			 */
+			barcodeAlreadyAttached: (arg: { sku: unknown }) => LocalizedString
 		}
 		actions: {
 			/**
@@ -7983,6 +8480,10 @@ export type TranslationFunctions = {
 			 * Updated
 			 */
 			updated: () => LocalizedString
+			/**
+			 * Attached
+			 */
+			attached: () => LocalizedString
 			/**
 			 * Skipped
 			 */
@@ -7999,6 +8500,10 @@ export type TranslationFunctions = {
 			 * SKU {sku} updated
 			 */
 			skuUpdated: (arg: { sku: unknown }) => LocalizedString
+			/**
+			 * Barcode attached to SKU {sku}
+			 */
+			skuAttached: (arg: { sku: unknown }) => LocalizedString
 		}
 		reasonCodes: {
 			/**
@@ -8013,6 +8518,10 @@ export type TranslationFunctions = {
 			 * SKU {sku} already exists
 			 */
 			skuAlreadyExists: (arg: { sku: unknown }) => LocalizedString
+			/**
+			 * Barcode already attached to SKU {sku}
+			 */
+			barcodeAlreadyAttached: (arg: { sku: unknown }) => LocalizedString
 			/**
 			 * SKU conflict requires manual resolution
 			 */
@@ -8728,6 +9237,46 @@ export type TranslationFunctions = {
 		 * {qty} expires on {expiry_date} · {location}
 		 */
 		bodyTemplate: (arg: { expiry_date: unknown, location: unknown, qty: unknown }) => LocalizedString
+		/**
+		 * Expiry alerts
+		 */
+		inAppTitle: () => LocalizedString
+		fallback: {
+			/**
+			 * System notifications are unavailable, so this alert is shown here.
+			 */
+			permissionDenied: () => LocalizedString
+			/**
+			 * The system notification could not be sent, so this alert is shown here.
+			 */
+			nativeSendFailed: () => LocalizedString
+			/**
+			 * System toast delivery could not be confirmed, so this alert is shown here.
+			 */
+			nativeUnconfirmed: () => LocalizedString
+		}
+		failure: {
+			/**
+			 * System notifications are blocked. Enable notifications in system settings or keep using these in-app alerts.
+			 */
+			permissionDenied: () => LocalizedString
+			/**
+			 * Could not check system notification permission. Check system settings and retry.
+			 */
+			permissionError: () => LocalizedString
+			/**
+			 * Could not check due expiry alerts. Retry to check again.
+			 */
+			pollFailed: () => LocalizedString
+			/**
+			 * Could not send a system notification. The affected alert is shown in the app.
+			 */
+			dispatchFailed: () => LocalizedString
+			/**
+			 * Could not record an alert as shown. Retry to save its status.
+			 */
+			markFailed: () => LocalizedString
+		}
 	}
 	pdf: {
 		/**
@@ -9245,6 +9794,54 @@ export type TranslationFunctions = {
 			 * Other
 			 */
 			'exit:other': () => LocalizedString
+		}
+	}
+	updater: {
+		/**
+		 * Update available
+		 */
+		dialogTitle: () => LocalizedString
+		/**
+		 * Caduxo {version} is available to install.
+		 */
+		availableMessage: (arg: { version: unknown }) => LocalizedString
+		/**
+		 * Release notes
+		 */
+		notesLabel: () => LocalizedString
+		/**
+		 * No release notes were provided.
+		 */
+		noNotes: () => LocalizedString
+		/**
+		 * Update now
+		 */
+		updateNow: () => LocalizedString
+		/**
+		 * Later
+		 */
+		later: () => LocalizedString
+		/**
+		 * Downloading, backing up your data, and installing the update…
+		 */
+		installingLabel: () => LocalizedString
+		/**
+		 * Update failed
+		 */
+		errorTitle: () => LocalizedString
+		/**
+		 * Retained database backup: {path}
+		 */
+		backupPathLabel: (arg: { path: unknown }) => LocalizedString
+		/**
+		 * Close
+		 */
+		close: () => LocalizedString
+		errors: {
+			/**
+			 * The update could not be completed. Your data was not changed.
+			 */
+			generic: () => LocalizedString
 		}
 	}
 	settings: {

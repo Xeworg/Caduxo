@@ -1,21 +1,11 @@
 <!--
-  ColumnMapper.svelte — CSV column-to-field mapper (PR 13 cleanup pass of
-  caduxo-daisyui-redesign).
+  ColumnMapper.svelte — CSV column-to-field mapper.
 
-  Migration to shared primitives:
-    - Modal.svelte — replaces the legacy `.overlay / .mapper-box` shell so
-      focus trap, Escape handling, backdrop click, and DaisyUI's dialog
-      state machine come from the shared primitive. The mapper opens via
-      a bound `open` prop (two-way).
-    - Listbox.svelte — replaces every native `<select>` (sku, description,
-      barcode, category, unit, alert_days_before, notes). Native selects on
-      WebKit / Chromium leak OS-styled chrome into the option list; the
-      Listbox primitive renders a themed popover that inherits DaisyUI
-      tokens for both `caduxo-light` and `dark`.
-    - Button.svelte — replaces the legacy `.btn-apply / .btn-cancel`
-      hand-rolled buttons.
-
-  All visible copy stays on the `$LL.csvImport.*` keys (no new i18n keys).
+  Visual slice for the unified Caduxo artboard (design/caduxo-next/04):
+  the shared Modal + Listbox primitives stay in place; the inner mapping
+  table adopts the artboard table/soft-tint chrome. All mapping fields,
+  required markers, preview hints, keyboard handlers and callbacks are
+  preserved.
 -->
 <script lang="ts">
   import { LL } from "../i18n/i18n-svelte.js";
@@ -44,6 +34,7 @@
   let selectedSku: string = initialMapping.sku != null ? String(initialMapping.sku) : "";
   let selectedDescription: string = initialMapping.description != null ? String(initialMapping.description) : "";
   let selectedBarcode: string = initialMapping.barcode != null ? String(initialMapping.barcode) : "";
+  let selectedAdditional: string = initialMapping.additional_barcodes != null ? String(initialMapping.additional_barcodes) : "";
   let selectedCategory: string = initialMapping.category != null ? String(initialMapping.category) : "";
   let selectedUnit: string = initialMapping.default_unit != null ? String(initialMapping.default_unit) : "";
   let selectedAlertDays: string = initialMapping.default_alert_days_before != null ? String(initialMapping.default_alert_days_before) : "";
@@ -60,6 +51,7 @@
     if (selectedSku === idx) return "sku";
     if (selectedDescription === idx) return "description";
     if (selectedBarcode === idx) return "barcode";
+    if (selectedAdditional === idx) return "additional_barcodes";
     if (selectedCategory === idx) return "category";
     if (selectedUnit === idx) return "default_unit";
     if (selectedAlertDays === idx) return "default_alert_days_before";
@@ -92,6 +84,7 @@
       sku: numOrNull(selectedSku),
       description: numOrNull(selectedDescription),
       barcode: numOrNull(selectedBarcode),
+      additional_barcodes: numOrNull(selectedAdditional),
       category: numOrNull(selectedCategory),
       default_unit: numOrNull(selectedUnit),
       default_alert_days_before: numOrNull(selectedAlertDays),
@@ -107,6 +100,7 @@
   $: skuOptions = colOptions();
   $: descOptions = colOptions();
   $: barcodeOptions = colOptions();
+  $: additionalOptions = colOptions();
   $: categoryOptions = colOptions();
   $: unitOptions = colOptions();
   $: alertOptions = colOptions();
@@ -115,6 +109,7 @@
 
 <Modal
   bind:open
+  id="column-mapper-dialog"
   size="wide"
   showClose
   closeLabel={$LL.lotMovements.modal.close()}
@@ -125,6 +120,7 @@
 >
   {#snippet children()}
     <header class="mapper-header">
+      <p class="mapper-eyebrow">{$LL.csvImport.pageTitle()}</p>
       <h2 id="column-mapper-title">{$LL.csvImport.mapColumns()}</h2>
       <p class="mapper-subtitle">
         {$LL.csvImport.mapColumnsSubtitle()}
@@ -200,6 +196,28 @@
             <td class="preview" id="map-col-bc-hint">
               {selectedBarcode !== "" && headers[Number(selectedBarcode)]
                 ? headers[Number(selectedBarcode)]
+                : "—"}
+            </td>
+          </tr>
+
+          <!-- Additional Barcodes -->
+          <tr>
+            <td>
+              <span class="field-label">{$LL.csvImport.barcode()}</span>
+              <span class="field-note"><code>additional_barcodes</code> (<code>\;</code>, <code>\\</code>)</span>
+            </td>
+            <td>
+              <Listbox
+                bind:value={selectedAdditional}
+                options={additionalOptions}
+                size="sm"
+                aria-label={`${$LL.csvImport.barcode()} additional_barcodes`}
+                aria-describedby="map-col-additional-hint"
+              />
+            </td>
+            <td class="preview" id="map-col-additional-hint">
+              {selectedAdditional !== "" && headers[Number(selectedAdditional)]
+                ? headers[Number(selectedAdditional)]
                 : "—"}
             </td>
           </tr>
@@ -295,74 +313,144 @@
 </Modal>
 
 <style>
-  /* ── Header ────────────────────────────────────────────────────────────── */
   .mapper-header {
+    padding-right: 32px;
     padding-bottom: 12px;
-    border-bottom: 1px solid var(--color-base-200);
-    margin-bottom: 16px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--app-line);
+  }
+
+  .mapper-eyebrow {
+    margin: 0 0 2px;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--app-muted);
   }
 
   .mapper-header h2 {
-    margin: 0 0 4px;
-    font-size: 1.1rem;
-    font-weight: 600;
+    margin: 0 0 3px;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    line-height: 1.3;
     color: var(--color-base-content);
   }
 
   .mapper-subtitle {
     margin: 0;
-    font-size: 0.85rem;
-    color: color-mix(in oklch, var(--color-base-content) 70%, transparent);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--app-muted);
   }
 
   /* ── Table ─────────────────────────────────────────────────────────────── */
+
   .table-wrap {
     max-height: 60vh;
-    overflow-y: auto;
+    overflow: auto;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
   }
 
   .map-table {
     width: 100%;
-    border-collapse: collapse;
-    font-size: 0.875rem;
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+    font-size: 0.8125rem;
   }
 
   .map-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 8px 10px;
     text-align: left;
-    padding: 6px 8px;
-    color: color-mix(in oklch, var(--color-base-content) 70%, transparent);
-    font-weight: 500;
-    font-size: 0.8rem;
-    border-bottom: 1px solid var(--color-base-200);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--app-muted);
+    background: var(--color-base-200);
+    border-bottom: 1px solid var(--color-base-300);
+  }
+
+  .map-table th:nth-child(1),
+  .map-table td:nth-child(1) {
+    width: 30%;
+  }
+
+  .map-table th:nth-child(2),
+  .map-table td:nth-child(2) {
+    width: 46%;
+  }
+
+  .map-table th:nth-child(3),
+  .map-table td:nth-child(3) {
+    width: 24%;
   }
 
   .map-table td {
-    padding: 7px 8px;
-    border-bottom: 1px solid var(--color-base-200);
+    padding: 9px 10px;
     vertical-align: middle;
+    border-bottom: 1px solid var(--app-line);
+    overflow-wrap: anywhere;
+  }
+
+  .map-table tbody tr:last-child td {
+    border-bottom: 0;
   }
 
   .req-row td {
-    background: color-mix(in oklch, var(--color-error) 6%, transparent);
+    background: color-mix(in oklch, var(--color-error) 6%, var(--color-base-100));
   }
 
   .field-label {
-    font-weight: 500;
-    color: var(--color-base-content);
     display: block;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--color-base-content);
   }
 
   .req-badge {
-    font-size: 0.7rem;
-    color: var(--color-error);
-    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    margin-top: 3px;
+    padding: 1px 7px;
+    border: 1px solid color-mix(in oklch, var(--color-error) 38%, transparent);
+    border-radius: 9999px;
+    background: var(--app-soft-error);
+    color: var(--color-base-content);
+    font-size: 0.625rem;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+
+  .field-note {
     display: block;
+    margin-top: 3px;
+    font-size: 0.6875rem;
+    line-height: 1.4;
+    color: var(--app-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .field-note code {
+    font-family: var(--font-mono);
   }
 
   .preview {
-    color: color-mix(in oklch, var(--color-base-content) 50%, transparent);
-    font-size: 0.8rem;
-    font-style: italic;
-    white-space: nowrap;
+    color: var(--app-muted);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+
+  /* Keep the shared modal primitive's close button anchored to the
+     dialog box for this mapper dialog without changing the primitive. */
+  :global(#column-mapper-dialog .modal-box) {
+    position: relative;
   }
 </style>

@@ -13,6 +13,40 @@ const es: BaseTranslation = {
     settings: "Configuración",
   },
 
+  shell: {
+    brandAria: "Caduxo — ir al panel",
+    navGroups: {
+      operation: "Operación",
+      data: "Datos",
+    },
+    nav: {
+      sections: "Secciones",
+      locations: "Ubicaciones",
+    },
+    store: {
+      caption: "Sucursal",
+      changeAria: "Cambiar sucursal: {name}",
+      menuAria: "Sucursales",
+      none: "Sin sucursales",
+      loading: "Cargando sucursales…",
+      inactive: "Inactiva",
+      loadError: "No se pudieron cargar las sucursales.",
+      saveError: "No se pudo cambiar de sucursal: {msg}",
+      noStoresHint: "Crea una sucursal desde Ubicaciones.",
+    },
+    scan: {
+      formAria: "Buscar por código de barras",
+      inputAria: "Código de barras o SKU",
+      placeholder: "Escanea o escribe un código de barras…",
+      submit: "Buscar",
+      searching: "Buscando…",
+      empty: "Ingresa o escanea un código de barras.",
+      error: "Error en la búsqueda: {msg}",
+      noLots:
+        "El producto {sku} existe, pero no tiene lotes activos en la sucursal seleccionada.",
+    },
+  },
+
   common: {
     loading: "Cargando…",
     loadingWithDots: "Cargando…",
@@ -116,6 +150,15 @@ const es: BaseTranslation = {
         minimize_to_tray: "Minimizar a la bandeja",
         exit_application: "Cerrar la aplicación",
       },
+    },
+    // Inicio automático opcional del sistema operativo (T4 / S1; Windows y
+    // sesiones de usuario Linux). Se muestra según el estado del plugin del
+    // sistema; oculto en web/plataformas no admitidas.
+    windowsStartup: {
+      sectionTitle: "Inicio automático",
+      label: "Iniciar con el sistema operativo",
+      description:
+        "Cuando está activado, Caduxo se inicia automáticamente al iniciar sesión en tu cuenta de usuario, en Windows o Linux. No se ejecuta como servicio y puedes desactivarlo en cualquier momento.",
     },
   },
 
@@ -821,8 +864,8 @@ const es: BaseTranslation = {
   backupRestore: {
     pageTitle: "Respaldo y restauración",
     exportSection: "Exportar respaldo",
-    exportDesc: "Crea una copia completa de tu base de datos en la ubicación que elijas. La app permanece abierta y usable durante la exportación.",
-    exportButton: "Exportar base de datos",
+    exportDesc: "Crea un paquete de respaldo .cadbk completo a partir de una instantánea consistente de tu base de datos, incluyendo los datos confirmados que aún están en el registro de escritura anticipada de SQLite. La app permanece abierta y usable durante la exportación.",
+    exportButton: "Exportar respaldo .cadbk",
     exporting: "Exportando…",
     exportSuccess: "Respaldo guardado en {path} ({kb} KB, esquema v{schema}).",
     restoreSection: "Restaurar desde respaldo",
@@ -830,9 +873,14 @@ const es: BaseTranslation = {
     restoreDesc: "Esta es una operación destructiva.",
     restoreWarning: "Asegúrate de tener una exportación de tus datos actuales antes de continuar.",
     restoreDangerBanner: "⚠️ Restaurar un respaldo no se puede deshacer. Los datos actuales se reemplazarán permanentemente.",
-    selectBackupFile: "Seleccionar archivo de respaldo para restaurar",
+    selectBackupFile: "Seleccionar archivo de respaldo para restaurar (.cadbk o .db anterior)",
     selecting: "Seleccionando…",
     backupValidated: "✅ Archivo de respaldo validado",
+    legacyBackupValidated: "✅ Respaldo antiguo validado — requiere actualización",
+    legacyBackupNotice:
+      "Este respaldo usa el esquema v{from}, un esquema Caduxo anterior compatible. Al restaurarlo se actualizará a v{to} antes de reemplazar tus datos actuales.",
+    legacyRestoreConfirm:
+      "Este respaldo se actualizará del esquema v{from} al v{to} antes de reemplazar tus datos actuales.",
     restoreConfirm: "¿Estás seguro? Esto reemplazará permanentemente todos los datos actuales con el respaldo.",
     restoreConfirmPrompt: "¿Estás seguro? Esto reemplazará permanentemente todos los datos actuales con el respaldo.",
     restoreButton: "Restaurar desde este respaldo",
@@ -842,11 +890,13 @@ const es: BaseTranslation = {
     chooseDifferentFile: "Elegir un archivo diferente",
     aboutSection: "Acerca de los respaldos",
     includesQ: "¿Qué se incluye?",
-    includesA: "Copia completa de la base de datos incluyendo todas las tiendas, productos, lotes de caducidad, categorías, ajustes e historial.",
+    includesA: "Una instantánea SQLite completa e independiente con todas las tiendas, productos, lotes de caducidad, categorías, ajustes e historial, empaquetada en un solo archivo .cadbk. Los datos confirmados del WAL quedan integrados en la base; no se incluye un archivo WAL sin procesar.",
+    formatsQ: "¿Qué formatos de respaldo se admiten?",
+    formatsA: "Los respaldos .cadbk exportados por Caduxo, además de respaldos anteriores SQLite simples .db, .sqlite y .sqlite3. Las instantáneas automáticas previas a actualizaciones siguen siendo archivos .db simples en la carpeta pre-update-backups de la app.",
     howOftenQ: "¿Con qué frecuencia debo respaldar?",
     howOftenA: "Se recomiendan respaldos regulares antes de cambios importantes como importaciones CSV u operaciones masivas de lotes.",
     whereQ: "¿Dónde debo guardar los respaldos?",
-    whereA: "Cualquier ubicación que elijas — disco externo, carpeta en la nube o directorio local. Los archivos SQLite estándar se pueden abrir con la mayoría de herramientas de bases de datos.",
+    whereA: "Cualquier ubicación que elijas — disco externo, carpeta en la nube o directorio local. Restaura aquí archivos .cadbk o selecciona un respaldo SQLite anterior; los archivos .db antiguos se siguen aceptando.",
     locationQ: "Ubicación actual de la base de datos",
     locationA: "La base de datos activa se almacena en el directorio local de datos de la app. La exportación de respaldo te permite elegir dónde guardar tu copia.",
     // Localized check messages emitted by the backup-restore backend. The
@@ -866,6 +916,20 @@ const es: BaseTranslation = {
       schemaCheckFailed: "No se pudo ejecutar la verificación del esquema",
       schemaVersionInvalid: "La versión {v} del esquema no es una base de datos Caduxo válida",
       schemaVersionCompatible: "La versión del esquema es compatible",
+      migrationHistoryInvalid: "El historial de migraciones no es una línea válida de Caduxo",
+      schemaVersionUnsupported:
+        "La versión {v} del esquema es más reciente de lo que esta app admite (máximo {max})",
+      foreignKeyCheckFailed: "Falló la verificación de integridad de claves foráneas",
+      sourceSidecarsPresent:
+        "El respaldo tiene estado pendiente en archivos auxiliares de SQLite ({sidecars}); exporta un respaldo nuevo y autocontenido antes de restaurar.",
+      legacyUpgradeRequired:
+        "El respaldo antiguo del esquema v{from} se actualizará a v{to} al restaurar",
+      packageValid: "Paquete de respaldo Caduxo válido",
+      packageHeaderInvalid: "El encabezado o los metadatos del paquete de respaldo Caduxo no son válidos",
+      packageVersionUnsupported: "La versión del paquete de respaldo Caduxo no es compatible",
+      packageLengthMismatch: "El paquete de respaldo Caduxo está incompleto o tiene datos sobrantes",
+      packageChecksumMismatch:
+        "La suma de verificación del paquete de respaldo Caduxo no coincide (el archivo está dañado o incompleto)",
     },
   },
 
@@ -914,6 +978,17 @@ const es: BaseTranslation = {
     invalid: "Inválidos",
     importLog: "Registro de importación",
     importButton: "Importar {n} productos",
+    importButtonCreate: "Crear {n} producto",
+    importButtonCreate_plural: "Crear {n} productos",
+    importButtonAttach: "Adjuntar {n} código de barras",
+    importButtonAttach_plural: "Adjuntar {n} códigos de barras",
+    importButtonMixed: "Crear {create} · adjuntar {attach}",
+    productsToCreate: "Productos a crear",
+    barcodesToAttach: "Códigos a adjuntar",
+    alreadyAttached: "Ya adjuntados",
+    attached: "Adjuntados",
+    repeatSkuHint:
+      "Repite el mismo SKU en varias filas con distintos UPC para adjuntarlos a un solo producto; no necesitas una columna adicional.",
     importing: "Importando…",
     importAnotherFile: "Importar otro archivo",
     conflictOptions: {
@@ -937,6 +1012,8 @@ const es: BaseTranslation = {
       unknownUnit: "Unidad desconocida",
       releasedSku: "SKU liberado",
       releasedBarcode: "Código liberado",
+      attach: "Adjuntar",
+      alreadyAttached: "Adjuntado",
     },
     // Released SKU/barcode: advisory notices for rows whose identifier was
     // previously associated with a retired product. These rows pass through
@@ -954,15 +1031,20 @@ const es: BaseTranslation = {
       unknownUnitSuggest: 'No está en el catálogo — sugerido: {suggested}',
       releasedSkuNotice: 'Este SKU se liberó de un producto retirado — se reutilizará.',
       releasedBarcodeNotice: 'Este código de barras se liberó de un producto retirado — se reutilizará.',
+      attachToExisting: 'El código de barras se adjuntará al SKU existente <code>{sku}</code>',
+      attachToNew: 'El código de barras se adjuntará al nuevo SKU <code>{sku}</code>',
+      barcodeAlreadyAttached: 'El código de barras ya está adjuntado al SKU <code>{sku}</code>',
     },
     // Import result actions
     actions: {
       created: "Creados",
       updated: "Actualizados",
+      attached: "Adjuntado",
       skipped: "Omitidos",
       invalid: "Inválidos",
       skuCreated: "SKU {sku} creado",
       skuUpdated: "SKU {sku} actualizado",
+      skuAttached: "Código de barras adjuntado al SKU {sku}",
     },
     // Localized reason codes emitted by the backend. The frontend
     // dispatches on the matching code in `src-tauri/src/services/csv_io.rs`
@@ -973,6 +1055,7 @@ const es: BaseTranslation = {
       requiredFieldSku: "Falta el campo obligatorio: SKU",
       requiredFieldDescription: "Falta el campo obligatorio: descripción",
       skuAlreadyExists: "El SKU {sku} ya existe",
+      barcodeAlreadyAttached: "El código de barras ya está adjuntado al SKU {sku}",
       skuConflictManual: "Conflicto de SKU: requiere resolución manual",
       barcodeBelongsToOtherProduct:
         "El código de barras {barcode} pertenece a otro producto",
@@ -1231,6 +1314,27 @@ const es: BaseTranslation = {
   notification: {
     titlePrefix: "⚠️ Alerta de caducidad: ",
     bodyTemplate: "{qty} caduca el {expiry_date} · {location}",
+    inAppTitle: "Alertas de caducidad",
+    fallback: {
+      permissionDenied:
+        "Las notificaciones del sistema no están disponibles; esta alerta se muestra aquí.",
+      nativeSendFailed:
+        "No se pudo enviar la notificación del sistema; esta alerta se muestra aquí.",
+      nativeUnconfirmed:
+        "No se pudo confirmar la notificación del sistema; esta alerta se muestra aquí.",
+    },
+    failure: {
+      permissionDenied:
+        "Las notificaciones del sistema están bloqueadas. Actívalas en la configuración del sistema o sigue usando estas alertas en la aplicación.",
+      permissionError:
+        "No se pudo comprobar el permiso de notificaciones del sistema. Revisa la configuración del sistema y vuelve a intentarlo.",
+      pollFailed:
+        "No se pudieron comprobar las alertas de caducidad. Vuelve a intentarlo.",
+      dispatchFailed:
+        "No se pudo enviar una notificación del sistema. La alerta afectada se muestra en la aplicación.",
+      markFailed:
+        "No se pudo registrar la alerta como mostrada. Vuelve a intentarlo para guardar su estado.",
+    },
   },
 
   pdf: {
@@ -1429,6 +1533,23 @@ const es: BaseTranslation = {
       "exit:return_to_supplier": "Devolución a proveedor",
       "exit:inventory_adjustment": "Ajuste de inventario",
       "exit:other": "Otro",
+    },
+  },
+
+  updater: {
+    dialogTitle: "Actualización disponible",
+    availableMessage: "La versión {version} de Caduxo está disponible para instalar.",
+    notesLabel: "Notas de la versión",
+    noNotes: "No se proporcionaron notas de la versión.",
+    updateNow: "Actualizar ahora",
+    later: "Más tarde",
+    installingLabel:
+      "Descargando, haciendo copia de seguridad de tus datos e instalando la actualización…",
+    errorTitle: "Error de actualización",
+    backupPathLabel: "Copia de seguridad de la base de datos conservada: {path}",
+    close: "Cerrar",
+    errors: {
+      generic: "No se pudo completar la actualización. Tus datos no cambiaron.",
     },
   },
 

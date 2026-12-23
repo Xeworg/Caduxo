@@ -361,6 +361,11 @@
   dialog.modal .modal-box {
     scale: none;
     translate: none;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    box-shadow: var(--app-shadow-pop);
   }
 
   dialog.modal::backdrop {

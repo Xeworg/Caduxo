@@ -104,6 +104,36 @@ npm run tauri build
 | MSI installer | `bundle/msi/Caduxo_0.1.0_x64.msi` | Standard Windows installer |
 | NSIS installer | `bundle/nsis/Caduxo_0.1.0_x64-setup.exe` | Click-through installer |
 
+### Signed Release and Updater Artifacts (CI)
+
+Normal local and `main` branch builds above are unsigned and do not create
+updater artifacts; the committed `src-tauri/tauri.conf.json` keeps the
+non-secret empty updater placeholder and `createUpdaterArtifacts` remains off.
+The tag workflow (`.github/workflows/build.yml`, `v*` tags) validates the tag
+against `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`,
+requires the repository variable `CADUXO_UPDATER_PUBKEY` plus the secrets
+`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, builds
+with a release-only updater overlay, and publishes the raw signed artifacts and
+`latest.json` as GitHub Release assets alongside the existing tarball/zip:
+
+- Windows: `Caduxo_<version>_x64-setup.exe` + `.sig` (NSIS, required) and
+  `Caduxo_<version>_x64*.msi` + `.sig` (MSI; Tauri may add a locale suffix such
+  as `_x64_en-US.msi`; collected by wildcard and referenced by actual basename),
+  mapped to `windows-x86_64-nsis`, `windows-x86_64-msi`, and the
+  `windows-x86_64` NSIS fallback.
+- Linux: signed AppImage updater artifact (`Caduxo_<version>_amd64.AppImage` +
+  `.sig`, or `.AppImage.tar.gz` + `.sig` when emitted by the Tauri CLI), mapped
+  to `linux-x86_64-appimage`. Installed deb/rpm packages are not in the updater
+  feed and fail closed without an update offer.
+- `latest.json` attached to the same release for the pinned endpoint
+  `https://github.com/Xeworg/Caduxo/releases/latest/download/latest.json`.
+
+See `docs/updating.md` for runtime update behavior and feed details, and
+`docs/releasing.md` for maintainer key setup, version/tag procedure, asset
+verification, and rollback cautions. No production signing secrets, signed
+build, or published release is verified by local tests; no native Windows
+install/relaunch has been exercised yet.
+
 ---
 
 ## Distribution Options
@@ -192,6 +222,85 @@ No installer required. No registry modifications.
 
 ---
 
+## Automatic Startup (Optional — Windows and Linux User Sessions)
+
+Caduxo provides an optional **Automatic startup** card in Configuration with the toggle **Start with the operating system** (Spanish: «Inicio automático» / «Iniciar con el sistema operativo»), visible only on Windows and Linux. It is off when the operating system has no existing registration and never enables itself silently. The feature uses the official Tauri v2 `tauri-plugin-autostart` plugin (2.5.0) to read and update the current user's interactive login startup entry:
+
+- **Windows**: per-user `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value `Caduxo`, pointing at the current `Caduxo.exe`.
+- **Linux**: per-user XDG autostart file `~/.config/autostart/Caduxo.desktop` with `[Desktop Entry]`, `Type=Application`, `Name=Caduxo`, `Terminal=false`, and `Exec=` pointing at the current executable (an AppImage uses the `APPIMAGE` path when present; raw/dev runs use the current executable path).
+
+- It launches Caduxo at interactive user sign-in; it is **not** a Windows service and **not** a systemd unit or other background service.
+- It runs per user and requires no administrator rights or UAC elevation.
+- It does not create scheduled tasks, startup delays, credentials, custom registry code, or custom XDG shell code.
+- The plugin's actual OS status is the single source of truth; the status is read back after every mutation, failures show the existing localized error alert, and the toggle is never optimistically flipped.
+- No duplicate database setting is stored; the OS registration is the only state.
+- On macOS and web builds the toggle is not exposed and no startup registration or update is performed.
+
+For an installed Windows build, the startup entry targets the installed `Caduxo.exe`; for the portable `.exe`, it targets that executable's current path, so moving the portable file requires toggling the option off and on again from the new location. On Linux, moving the raw binary or AppImage path likewise requires toggling the option off and on again so the desktop entry is regenerated with the new path.
+
+### Linux Isolated Verification (User-Session Autostart)
+
+The real Linux plugin path is exercised by `src-tauri/tests/linux_autostart.rs` using Tauri's mock runtime (`tauri` dev feature `test`) and `tauri_plugin_autostart::ManagerExt`. The test points `HOME` at a fresh temporary directory before plugin setup and verifies:
+
+1. Initial `is_enabled()` readback is false and no desktop entry exists.
+2. Enabling creates `~/.config/autostart/Caduxo.desktop` with `[Desktop Entry]`, `Type=Application`, `Name=Caduxo`, `Terminal=false`, and `Exec=` matching the current executable path.
+3. Plugin readback (`is_enabled()`, the same read path used by the typed command) reports true after enable.
+4. Disabling removes the desktop entry and readback reports false.
+5. The created path stays under the temporary `HOME`; the real user's `~/.config/autostart` is not modified.
+
+Run it with:
+
+```bash
+cargo test --manifest-path src-tauri/Cargo.toml --test linux_autostart -- --test-threads=1
+```
+
+**Current Linux verification caveat**: this isolated test proves the real plugin writes, reads, and removes the XDG autostart entry, but it does not log out/in to a real desktop session in the headless test environment. Actual desktop login/logout behavior remains to be confirmed manually on a Linux desktop session; the test never modifies the real user's autostart directory.
+
+### Manual Installed-Windows Smoke Test
+
+Automated checks run on Linux against a fake adapter and the isolated Linux plugin test; they do not exercise the Windows registry path. Complete this smoke test on a native installed Windows VM or dedicated test account before treating Windows login startup as verified:
+
+1. Install the MSI/NSIS build on a clean Windows test account and launch Caduxo.
+2. Open Configuration and confirm the "Automatic startup" card with the "Start with the operating system" toggle is visible and off, with no `Caduxo` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+3. Enable the toggle; confirm it stays on, the registry entry points to the installed `Caduxo.exe`, and Caduxo starts after signing out and back in (interactive user sign-in, not a service).
+4. Disable the toggle; confirm the registry entry is removed and Caduxo does not start on the next sign-in.
+5. Confirm a forced failure shows the localized error alert, leaves the switch unchanged, and keeps the toggle unavailable while status is unresolved.
+
+**Current verification gap**: native installed-Windows login enable/disable has not been executed for this change. Treat the Windows registry behavior as unverified until the manual smoke test passes on a native Windows machine.
+
+---
+
+## Local Expiry Notifications (Windows and Other Desktop Targets)
+
+Caduxo checks due expiry lots when the app starts and then sequentially while it is running (every 15 minutes; no background service or concurrent worker). Native OS notifications are attempted first when permission is granted. A due alert is also shown in the app whenever the OS toast cannot be shown or cannot be confirmed:
+
+- OS notification permission is denied or the permission API fails.
+- The OS notification send call fails.
+- The platform is Windows. The Tauri notification API resolves without confirming that Windows actually displayed the toast, so Windows native delivery is treated as unconfirmed and due alerts are mirrored in the app.
+
+Failures are surfaced as localized, actionable messages with a Retry action; raw backend errors and sensitive inventory fields are not placed in failure messages. A due lot is recorded in `notification_log` only after a successful native dispatch or an in-app display, and repeated checks/retries do not send duplicate notices for the same lot and calendar date.
+
+### Installed Windows vs Portable EXE / OS Notification Settings
+
+- **Installed MSI/NSIS build**: expected to have the registered application identity/Start Menu shortcut needed for Windows toast notifications. The user must still allow Caduxo notifications in Windows Settings and ensure Focus Assist / Do Not Disturb is not suppressing them.
+- **Portable `Caduxo.exe`**: no installer or Start Menu registration is created, so Windows can silently suppress toasts even when the notification API succeeds. Caduxo still attempts the native toast but mirrors due alerts in the app so they remain visible.
+- **OS settings**: disabling per-app notifications or enabling Focus Assist/Do Not Disturb can suppress toasts on an installed build too. On macOS/Linux, OS notification settings can similarly hide notifications even when permission is granted.
+- In-app fallback notices do not modify registry settings, grant OS permissions, install shortcuts, or require administrator rights; they keep due lots visible until the user acknowledges them.
+
+### Manual Installed-Windows Notification Smoke Test (Deferred Native Validation)
+
+Automated tests run on Linux against fake OS/clock adapters and temporary databases; they do not exercise Windows toast or AppUserModelID behavior. Complete this smoke test on a native installed Windows VM or dedicated test account before treating Windows notification display as verified:
+
+1. Install the MSI/NSIS build, launch Caduxo, and confirm Windows Settings > System > Notifications allows Caduxo and Focus Assist is not suppressing notifications.
+2. Create an active lot due today or inside its alert window and wait for the startup/poll check.
+3. Confirm the due alert appears in-app and that the native Windows toast appears in Action Center. Dismiss the in-app notice and confirm a later poll on the same calendar day does not show a duplicate.
+4. Disable Caduxo notifications in Windows Settings (or enable Focus Assist) and trigger another due lot. Confirm the in-app alert is still visible with the actionable fallback/failure message while the OS toast is absent.
+5. Run the portable `Caduxo.exe` from a folder without installing. Confirm due alerts remain visible in the app even if Windows silently suppresses the toast.
+
+**Current verification gap**: native installed-Windows notification display and portable-EXE toast suppression have not been executed for this change. Treat Windows toast behavior as unverified until this manual smoke test passes on a native Windows machine.
+
+---
+
 ## Cross-Compilation
 
 ### Building Windows Binaries
@@ -259,3 +368,5 @@ The database file is `caduxo.db` (with optional `.db-wal` and `.db-shm` sidecars
 | GTK 3 | System package (Linux) | Linux UI |
 | SQLite | Bundled (via `rusqlite` / `sqlx`) | All platforms |
 | OpenSSL | System package | HTTPS-capable Tauri plugins |
+| `tauri-plugin-autostart` 2.5.0 | Bundled via Cargo | Optional user-session login startup toggle (Windows and Linux) |
+| `tauri-plugin-updater` 2.12.0 | Bundled via Cargo | Signed GitHub Release update check/download/install; feed artifacts produced by the tag workflow (`docs/releasing.md`) |

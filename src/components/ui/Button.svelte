@@ -83,6 +83,8 @@
     // The `icon` variant is handled separately because it composes
     // `btn-square` + a size-equivalent and requires an aria-label.
     if (variant === "icon") return "btn-square";
+    // DaisyUI v5 defines `btn-error`, not the legacy `btn-danger` name.
+    if (variant === "danger") return "btn-error";
     return `btn-${variant}`;
   });
 

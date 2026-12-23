@@ -212,6 +212,46 @@ async fn write_junction(
 // Products
 // ============================================================
 
+/// Inserts a product row and its category junction links inside the caller's
+/// transaction. Reused by single-product and multi-barcode CSV creation so the
+/// two paths share the same INSERT and junction invariants.
+async fn insert_product_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    id: &str,
+    now: &str,
+    input: &ProductCreate,
+    default_unit_id: Option<&str>,
+    unit_type: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        r#"
+        INSERT INTO products (
+            id, sku, description, default_unit,
+            default_unit_id, unit_type,
+            default_alert_days_before, notes, is_active,
+            created_at, updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $10)
+        "#,
+    )
+    .bind(id)
+    .bind(&input.sku)
+    .bind(&input.description)
+    .bind(&input.default_unit)
+    .bind(default_unit_id)
+    .bind(unit_type)
+    .bind(input.default_alert_days_before)
+    .bind(&input.notes)
+    .bind(now)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+
+    let category_ids = input.category_ids.clone().unwrap_or_default();
+    write_junction(tx, id, &category_ids).await?;
+    Ok(())
+}
+
 /// Inserts a new active product.
 ///
 /// The junction write is inside the transaction so a junction-write failure
@@ -227,37 +267,62 @@ pub async fn insert_product(
     let now = Utc::now().to_rfc3339();
 
     let mut tx = pool.begin().await?;
-
-    sqlx::query(
-        r#"
-        INSERT INTO products (
-            id, sku, description, default_unit,
-            default_unit_id, unit_type,
-            default_alert_days_before, notes, is_active,
-            created_at, updated_at
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $9, $10)
-        "#,
+    insert_product_in_tx(
+        &mut tx,
+        &id,
+        &now,
+        input,
+        default_unit_id.as_deref(),
+        unit_type.as_deref(),
     )
-    .bind(&id)
-    .bind(&input.sku)
-    .bind(&input.description)
-    .bind(&input.default_unit)
-    .bind(&default_unit_id)
-    .bind(&unit_type)
-    .bind(input.default_alert_days_before)
-    .bind(&input.notes)
-    .bind(&now)
-    .bind(&now)
-    .execute(&mut *tx)
     .await?;
-
-    let category_ids = input.category_ids.clone().unwrap_or_default();
-    write_junction(&mut tx, &id, &category_ids).await?;
-
     tx.commit().await?;
 
     // Fetch back with resolved category_ids from the junction.
+    get_product(pool, &id)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)
+}
+
+/// Creates a new product and its initial barcode set in one transaction.
+/// Barcode UNIQUE violations are skipped per barcode (existing CSV import
+/// semantics); any other error rolls back the product so a rejected row leaves
+/// no partial product or barcode state.
+pub async fn insert_product_with_barcodes(
+    pool: &SqlitePool,
+    input: &ProductCreate,
+    default_unit_id: Option<String>,
+    unit_type: Option<String>,
+    barcodes: &[(String, bool)],
+) -> Result<ProductResponse, sqlx::Error> {
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now().to_rfc3339();
+
+    let mut tx = pool.begin().await?;
+    insert_product_in_tx(
+        &mut tx,
+        &id,
+        &now,
+        input,
+        default_unit_id.as_deref(),
+        unit_type.as_deref(),
+    )
+    .await?;
+    for (barcode, is_primary) in barcodes {
+        let create = ProductBarcodeCreate {
+            product_id: id.clone(),
+            barcode: barcode.clone(),
+            barcode_type: None,
+            is_primary: *is_primary,
+        };
+        match insert_barcode_on_conn(&mut *tx, &create).await {
+            Ok(_) => {}
+            Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    tx.commit().await?;
+
     get_product(pool, &id)
         .await?
         .ok_or(sqlx::Error::RowNotFound)
@@ -460,11 +525,10 @@ async fn list_primary_barcodes_for_products(
 // Barcodes
 // ============================================================
 
-/// Inserts a barcode. If `is_primary` is `true`, any existing primary barcode
-/// for the same product is demoted first so that each product has at most one
-/// primary barcode.
-pub async fn insert_barcode(
-    pool: &SqlitePool,
+/// Inserts a barcode on an existing connection (pool or transaction),
+/// preserving the existing primary-demotion ordering and response shape.
+async fn insert_barcode_on_conn(
+    conn: &mut sqlx::SqliteConnection,
     input: &ProductBarcodeCreate,
 ) -> Result<ProductBarcodeResponse, sqlx::Error> {
     let id = Uuid::new_v4().to_string();
@@ -477,7 +541,7 @@ pub async fn insert_barcode(
             "#,
         )
         .bind(&input.product_id)
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
     }
 
@@ -494,7 +558,7 @@ pub async fn insert_barcode(
     .bind(&input.barcode_type)
     .bind(i32::from(input.is_primary))
     .bind(&now)
-    .execute(pool)
+    .execute(&mut *conn)
     .await?;
 
     Ok(ProductBarcodeResponse {
@@ -505,6 +569,47 @@ pub async fn insert_barcode(
         is_primary: input.is_primary,
         created_at: now,
     })
+}
+
+/// Inserts a barcode. If `is_primary` is `true`, any existing primary barcode
+/// for the same product is demoted first so that each product has at most one
+/// primary barcode.
+pub async fn insert_barcode(
+    pool: &SqlitePool,
+    input: &ProductBarcodeCreate,
+) -> Result<ProductBarcodeResponse, sqlx::Error> {
+    let mut conn = pool.acquire().await?;
+    insert_barcode_on_conn(&mut *conn, input).await
+}
+
+/// Attaches a barcode set to an existing product in one transaction, using the
+/// existing-barcode update semantics: UNIQUE barcode conflicts are skipped per
+/// barcode (never reassigning another product's code) while other errors roll
+/// back the whole set.
+pub async fn insert_barcodes_for_product(
+    pool: &SqlitePool,
+    product_id: &str,
+    barcodes: &[(String, bool)],
+) -> Result<(), sqlx::Error> {
+    if barcodes.is_empty() {
+        return Ok(());
+    }
+    let mut tx = pool.begin().await?;
+    for (barcode, is_primary) in barcodes {
+        let create = ProductBarcodeCreate {
+            product_id: product_id.to_string(),
+            barcode: barcode.clone(),
+            barcode_type: None,
+            is_primary: *is_primary,
+        };
+        match insert_barcode_on_conn(&mut *tx, &create).await {
+            Ok(_) => {}
+            Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Lists all barcodes for a product (primary first, then by creation order).
@@ -862,6 +967,33 @@ pub async fn find_by_barcode_exact_including_retired(
     barcode: &str,
 ) -> Result<Option<ProductSearchResult>, sqlx::Error> {
     find_by_barcode_exact(pool, barcode).await
+}
+
+/// Looks up the non-retired owner of an exact barcode, preferring an active
+/// owner over an archived one. CSV repeated-SKU grouping uses this to detect
+/// another product's barcode before attaching without changing the shared
+/// scanner/search lookup contracts.
+pub async fn find_non_retired_barcode_owner(
+    pool: &SqlitePool,
+    barcode: &str,
+) -> Result<Option<(String, String)>, sqlx::Error> {
+    sqlx::query_as::<_, (String, String)>(
+        r#"
+        SELECT pb.product_id, pb.barcode
+        FROM product_barcodes pb
+        INNER JOIN products p ON p.id = pb.product_id
+        WHERE pb.barcode = $1 AND p.lifecycle != 'retired'
+        ORDER BY CASE p.lifecycle
+            WHEN 'active' THEN 0
+            WHEN 'archived' THEN 1
+            ELSE 2
+        END
+        LIMIT 1
+        "#,
+    )
+    .bind(barcode)
+    .fetch_optional(pool)
+    .await
 }
 
 /// Looks up a product by exact SKU, returning every match including retired rows.

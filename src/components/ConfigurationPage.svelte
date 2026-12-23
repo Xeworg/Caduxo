@@ -55,6 +55,7 @@
     import Card from "./ui/Card.svelte";
     import LoadingState from "./ui/LoadingState.svelte";
     import Modal from "./ui/Modal.svelte";
+    import WindowsStartupSetting from "./WindowsStartupSetting.svelte";
     import {
         AVAILABLE_THEMES,
         setTheme,
@@ -144,6 +145,51 @@
     let settings: SettingsResponse | null = $state(null);
     let errorMsg = $state("");
     let localeErrorMsg = $state("");
+
+    // Settings tabs (General / Catálogos) mirror the unified artboard grouping.
+    // Tab switching is purely visual: every section still loads independently
+    // on mount, and hidden panels keep their state alive.
+    type SettingsTab = "general" | "catalogs";
+    let activeSettingsTab = $state<SettingsTab>("general");
+    const isEs = $derived(locale.current === "es");
+    const settingsTabLabel = $derived({
+        general: "General",
+        catalogs: isEs ? "Catálogos" : "Catalogs",
+    });
+    const settingsTabDescription = $derived({
+        general: isEs ? "Preferencias de la aplicación" : "Application preferences",
+        catalogs: isEs
+            ? "Catálogos de unidades y motivos de salida"
+            : "Unit and stock-out reason catalogs",
+    });
+
+    function handleSettingsTabKeydown(event: KeyboardEvent) {
+        const order: SettingsTab[] = ["general", "catalogs"];
+        const currentIndex = order.indexOf(activeSettingsTab);
+        let nextIndex: number | null = null;
+        switch (event.key) {
+            case "ArrowRight":
+                nextIndex = (currentIndex + 1) % order.length;
+                break;
+            case "ArrowLeft":
+                nextIndex = (currentIndex - 1 + order.length) % order.length;
+                break;
+            case "Home":
+                nextIndex = 0;
+                break;
+            case "End":
+                nextIndex = order.length - 1;
+                break;
+            default:
+                return;
+        }
+        event.preventDefault();
+        const next = order[nextIndex];
+        activeSettingsTab = next;
+        queueMicrotask(() => {
+            document.getElementById(`settings-tab-${next}`)?.focus();
+        });
+    }
 
     // Local toggle value; updated optimistically on click.
     // Reverted if the save fails.
@@ -808,16 +854,69 @@
     }
 </script>
 
-<div class="page">
-    <div class="page-header">
-        <h1 class="page-title">{$LL.configuration.pageTitle()}</h1>
-    </div>
+<div class="page page-shell config-page">
+    <header class="page-shell-header config-header">
+        <div class="heading-copy">
+            <p class="page-shell-eyebrow">
+                {$LL.nav.settings()}{' · '}{settingsTabLabel[activeSettingsTab]}
+            </p>
+            <h1 class="page-shell-title">{$LL.configuration.pageTitle()}</h1>
+            <p class="page-shell-subtitle">
+                {settingsTabDescription[activeSettingsTab]}
+            </p>
+        </div>
+    </header>
 
     {#if loading}
         <LoadingState variant="text" label={$LL.common.loading()} />
     {:else if errorMsg && !settings}
         <Alert variant="error">{errorMsg}</Alert>
     {:else}
+        <!-- Roving tabindex lives on the tab buttons; the tablist wrapper is intentionally not a tab stop. -->
+        <!-- svelte-ignore a11y_interactive_supports_focus -->
+        <div
+            class="settings-tabs"
+            role="tablist"
+            aria-label={isEs ? "Secciones de configuración" : "Configuration sections"}
+            aria-orientation="horizontal"
+            onkeydown={handleSettingsTabKeydown}
+        >
+            <button
+                type="button"
+                role="tab"
+                id="settings-tab-general"
+                class="settings-tab"
+                class:is-active={activeSettingsTab === "general"}
+                aria-selected={activeSettingsTab === "general" ? "true" : "false"}
+                aria-controls="settings-panel-general"
+                tabindex={activeSettingsTab === "general" ? 0 : -1}
+                onclick={() => (activeSettingsTab = "general")}
+            >
+                {settingsTabLabel.general}
+            </button>
+            <button
+                type="button"
+                role="tab"
+                id="settings-tab-catalogs"
+                class="settings-tab"
+                class:is-active={activeSettingsTab === "catalogs"}
+                aria-selected={activeSettingsTab === "catalogs" ? "true" : "false"}
+                aria-controls="settings-panel-catalogs"
+                tabindex={activeSettingsTab === "catalogs" ? 0 : -1}
+                onclick={() => (activeSettingsTab = "catalogs")}
+            >
+                {settingsTabLabel.catalogs}
+            </button>
+        </div>
+
+        <div
+            class="settings-panel"
+            id="settings-panel-general"
+            role="tabpanel"
+            aria-labelledby="settings-tab-general"
+            hidden={activeSettingsTab !== "general"}
+        >
+            <div class="settings-grid">
         <!-- ─── Language section ────────────────────────────────────────────── -->
         <Card tone="default">
             <h2 class="section-title">
@@ -895,7 +994,7 @@
                 <div class="setting-control">
                     <Toggle
                         checked={requireLocation}
-                        label={$LL.configuration.locationRequired.label()}
+                        aria-label={$LL.configuration.locationRequired.label()}
                         size="md"
                         disabled={savingLocation}
                         onchange={handleToggle}
@@ -1004,6 +1103,9 @@
                                 <path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 2.25a.75.75 0 1 1 0 1.5.75.75 0 0 1 0-1.5zM8.75 6a.75.75 0 0 0-1.5 0v3.5a.75.75 0 0 0 1.5 0V6z" />
                             </svg>
                         </button>
+                    </span>
+                    <span class="fefo-expansion">
+                        {$LL.configuration.scannerFefoPolicy.tooltip()}
                     </span>
                     <span class="setting-desc">
                         {$LL.configuration.scannerFefoPolicy.description()}
@@ -1120,6 +1222,19 @@
             {/if}
         </Card>
 
+        <!-- ─── OS startup section (T4 / S1; Windows and Linux user sessions) ── -->
+        <WindowsStartupSetting />
+            </div>
+        </div>
+
+        <div
+            class="settings-panel"
+            id="settings-panel-catalogs"
+            role="tabpanel"
+            aria-labelledby="settings-tab-catalogs"
+            hidden={activeSettingsTab !== "catalogs"}
+        >
+            <div class="catalog-grid">
         <!-- ─── Unit catalog section (ODD task 2.6b) ─────────────────────── -->
         <Card tone="default">
             <h2 class="section-title">
@@ -1162,7 +1277,7 @@
                                         {#each group.units as unit (unit.id)}
                                             <div class="unit-row">
                                                 <div class="unit-info">
-                                                    <span class="unit-badge {kindBadgeClass(unit.kind)}">{group.label}</span>
+                                                    <span class="unit-badge {kindBadgeClass(unit.kind)}" data-kind={unit.kind}>{group.label}</span>
                                                     {#if renamingId === unit.id}
                                                         <input
                                                             class="input input-sm unit-rename-input"
@@ -1330,7 +1445,7 @@
                                 {$LL.unitCatalog.addUnit()}
                             </Button>
                             <Button
-                                variant="ghost"
+                                variant="outline"
                                 size="sm"
                                 onclick={closeCreateForm}
                                 disabled={creatingUnit}
@@ -1342,7 +1457,7 @@
                 {:else}
                     <div class="unit-create-trigger">
                         <Button
-                            variant="ghost"
+                            variant="outline"
                             size="sm"
                             onclick={openCreateForm}
                         >
@@ -1364,7 +1479,7 @@
                         <span class="unit-count-badge">
                             {archivedUnits.length}
                         </span>
-                        <span class="unit-toggle-icon">
+                        <span class="unit-toggle-icon" aria-hidden="true">
                             {showArchived ? "▲" : "▼"}
                         </span>
                     </button>
@@ -1377,7 +1492,7 @@
                                 {#each archivedUnits as unit (unit.id)}
                                     <div class="unit-row unit-row-archived">
                                         <div class="unit-info">
-                                            <span class="unit-badge {kindBadgeClass(unit.kind)}">
+                                            <span class="unit-badge {kindBadgeClass(unit.kind)}" data-kind={unit.kind}>
                                                 {unit.kind === "integer"
                                                     ? $LL.unitCatalog.kind.integer()
                                                     : $LL.unitCatalog.kind.decimal()}
@@ -1521,7 +1636,7 @@
                             {#each activeReasons as reason (reason.id)}
                                 <div class="unit-row">
                                     <div class="unit-info">
-                                        <span class="unit-badge badge-outline">
+                                        <span class="unit-badge badge-outline" data-kind="reason">
                                             {(() => {
                                                 const kinds = $LL.stockOutReasons.kinds as unknown as Record<
                                                     ExitReasonMovementKind,
@@ -1672,7 +1787,7 @@
                                 {$LL.stockOutReasons.addReason()}
                             </Button>
                             <Button
-                                variant="ghost"
+                                variant="outline"
                                 size="sm"
                                 onclick={closeCreateReasonForm}
                                 disabled={creatingReason}
@@ -1684,7 +1799,7 @@
                 {:else}
                     <div class="unit-create-trigger">
                         <Button
-                            variant="ghost"
+                            variant="outline"
                             size="sm"
                             onclick={openCreateReasonForm}
                         >
@@ -1706,7 +1821,7 @@
                         <span class="unit-count-badge">
                             {archivedReasons.length}
                         </span>
-                        <span class="unit-toggle-icon">
+                        <span class="unit-toggle-icon" aria-hidden="true">
                             {showArchivedReasons ? "▲" : "▼"}
                         </span>
                     </button>
@@ -1719,7 +1834,7 @@
                                 {#each archivedReasons as reason (reason.id)}
                                     <div class="unit-row unit-row-archived">
                                         <div class="unit-info">
-                                            <span class="unit-badge badge-outline">
+                                            <span class="unit-badge badge-outline" data-kind="reason">
                                                 {(() => {
                                                     const kinds = $LL.stockOutReasons.kinds as unknown as Record<
                                                         ExitReasonMovementKind,
@@ -1836,334 +1951,217 @@
                 </Modal>
             {/if}
         </Card>
+            </div>
+        </div>
     {/if}
 </div>
 
 <style>
     .page {
-        max-width: 680px;
-        margin: 0 auto;
-        padding: 28px 24px;
         display: flex;
         flex-direction: column;
-        gap: 16px;
+        gap: 0;
     }
 
-    .page-header {
-        margin-bottom: 12px;
+    @media (prefers-reduced-motion: no-preference) {
+        .page {
+            animation: page-in var(--duration-base) var(--ease-out-soft);
+        }
     }
 
-    .page-title {
-        font-size: 1.5rem;
-        font-weight: 700;
-        color: var(--color-base-content);
+    @keyframes page-in {
+        from {
+            opacity: 0;
+            transform: translateY(4px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .config-header {
+        margin-bottom: 14px;
+    }
+
+    .heading-copy {
+        min-width: 0;
+    }
+
+    /* Card primitive keeps the surface chrome; these scoped overrides align
+       the settings/catalog cards with the unified artboard density. */
+    .settings-grid :global(.card-body),
+    .catalog-grid :global(.card-body) {
+        padding: 16px;
+        gap: 0;
+    }
+
+    .section-title {
         margin: 0;
+        font-size: 0.9375rem;
+        font-weight: 700;
+        line-height: 1.35;
+        color: var(--color-base-content);
     }
 
-    /* ─── Section title inside the Card primitive ─────────────────────────────
-       The Card primitive owns the outer chrome (border, padding, shadow); the
-       h2 stays visible inside the card-body so the section name keeps the
-       same affordance as before. */
-    :global(.card-body) .section-title {
-        font-size: 0.95rem;
+    .section-desc {
+        margin: 4px 0 0;
+        font-size: 0.75rem;
+        line-height: 1.5;
+        color: var(--app-muted);
+    }
+
+    /* ─── Settings tabs ───────────────────────────────────────────────────── */
+
+    .settings-tabs {
+        display: flex;
+        gap: 4px;
+        margin-bottom: 14px;
+        border-bottom: 1px solid var(--color-base-300);
+        overflow-x: auto;
+    }
+
+    .settings-tab {
+        height: 34px;
+        padding: 0 10px;
+        border: 0;
+        border-bottom: 2px solid transparent;
+        background: transparent;
+        color: var(--app-muted);
+        font-family: inherit;
+        font-size: 0.75rem;
         font-weight: 600;
-        color: var(--color-secondary);
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        margin: 0 0 16px 0;
+        white-space: nowrap;
+        cursor: pointer;
+        transition:
+            color var(--duration-fast) var(--ease-out-soft),
+            border-color var(--duration-fast) var(--ease-out-soft);
     }
 
-    /* ─── Detected hint ──────────────────────────────────────────────────────── */
-
-    .detected-hint {
-        align-self: flex-start;
-        font-size: 0.82rem;
-        color: var(--color-primary);
-        background: color-mix(in oklch, var(--color-primary) 8%, transparent);
-        border: 1px solid color-mix(in oklch, var(--color-primary) 30%, transparent);
-        border-radius: 0.375rem;
-        padding: 4px 10px;
+    .settings-tab:hover {
+        color: var(--color-base-content);
     }
 
-    /* ─── Setting row ─────────────────────────────────────────────────────────── */
+    .settings-tab.is-active,
+    .settings-tab[aria-selected="true"] {
+        color: color-mix(in oklch, var(--color-primary) 75%, var(--color-base-content));
+        border-bottom-color: var(--color-primary);
+    }
+
+    .settings-tab:focus-visible {
+        outline: 2px solid var(--color-primary);
+        outline-offset: 2px;
+    }
+
+    .settings-panel[hidden] {
+        display: none;
+    }
+
+    .settings-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+        align-items: start;
+    }
+
+    .catalog-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 16px;
+        align-items: start;
+    }
+
+    /* ─── Setting rows ────────────────────────────────────────────────────── */
 
     .setting-row {
         display: flex;
         align-items: flex-start;
         justify-content: space-between;
-        gap: 20px;
+        gap: 16px;
+        margin-top: 8px;
     }
 
     .setting-info {
         flex: 1;
+        min-width: 0;
         display: flex;
         flex-direction: column;
         gap: 4px;
     }
 
     .setting-label {
-        font-size: 0.95rem;
-        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 4px;
+        font-size: 0.875rem;
+        font-weight: 600;
+        line-height: 1.4;
         color: var(--color-base-content);
     }
 
     .setting-desc {
-        font-size: 0.82rem;
-        color: var(--color-secondary);
+        font-size: 0.75rem;
         line-height: 1.5;
+        color: var(--app-muted);
     }
 
-    /* Right-aligned control slot. Sized so Select / Toggle primitives
-       share a consistent width across sections. */
     .setting-control {
-        flex-shrink: 0;
-        min-width: 12rem;
+        flex: none;
+        width: 260px;
+        max-width: 100%;
         display: flex;
         justify-content: flex-end;
     }
 
-    /* ─── Theme switcher extras ──────────────────────────────────────────────── */
+    .detected-hint {
+        align-self: flex-start;
+        margin-top: 2px;
+        padding: 3px 8px;
+        border: 1px solid color-mix(in oklch, var(--color-primary) 28%, transparent);
+        border-radius: 9999px;
+        background: var(--app-soft-primary);
+        color: var(--color-base-content);
+        font-size: 0.6875rem;
+        font-weight: 600;
+    }
 
     .theme-source {
-        align-self: flex-start;
-        font-size: 0.78rem;
-        color: var(--color-secondary);
-        margin-top: 0.5rem;
+        margin-top: 2px;
+        font-size: 0.75rem;
         font-style: italic;
+        color: var(--app-muted);
     }
 
-    /* ─── Section status (loading / error) ───────────────────────────────────── */
     .section-status {
-        margin-top: 12px;
+        margin-top: 10px;
     }
 
-    /* ─── Section description ─────────────────────────────────────────────────── */
-    .section-desc {
-        font-size: 0.82rem;
-        color: var(--color-secondary);
-        line-height: 1.5;
-        margin: 0 0 16px 0;
+    .fefo-expansion {
+        font-size: 0.6875rem;
+        color: var(--app-muted);
     }
 
-    /* ─── Unit catalog ───────────────────────────────────────────────────────── */
-
-    .unit-block {
-        margin-bottom: 16px;
-    }
-
-    .unit-block-header {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin-bottom: 8px;
-    }
-
-    .unit-block-label {
-        font-size: 0.82rem;
-        font-weight: 600;
-        color: var(--color-secondary);
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-    }
-
-    .unit-count-badge {
-        font-size: 0.75rem;
-        background: color-mix(in oklch, var(--color-secondary) 15%, transparent);
-        color: var(--color-secondary);
-        border-radius: 999px;
-        padding: 1px 7px;
-        font-weight: 500;
-    }
-
-    .unit-block-toggle {
-        background: none;
-        border: none;
-        cursor: pointer;
-        padding: 0;
-        font: inherit;
-        text-align: left;
-        width: 100%;
-    }
-
-    .unit-toggle-icon {
-        font-size: 0.7rem;
-        color: var(--color-secondary);
-        margin-left: auto;
-    }
-
-    .unit-kind-group {
-        margin-bottom: 12px;
-    }
-
-    .unit-kind-label {
-        display: block;
-        font-size: 0.75rem;
-        color: var(--color-secondary);
-        margin-bottom: 4px;
-        padding-left: 2px;
-    }
-
-    .unit-list {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-    }
-
-    .unit-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
+    .fefo-selected-explanation {
+        align-self: stretch;
+        margin-top: 2px;
         padding: 6px 8px;
-        border-radius: 0.375rem;
-        border: 1px solid color-mix(in oklch, var(--color-base-300) 50%, transparent);
-    }
-
-    .unit-row-archived {
-        opacity: 0.75;
-    }
-
-    .unit-info {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        min-width: 0;
-        flex: 1;
-    }
-
-    .unit-badge {
-        font-size: 0.72rem;
-        padding: 2px 6px;
-        border-radius: 0.25rem;
-        white-space: nowrap;
-        flex-shrink: 0;
-    }
-
-    .unit-display-name {
-        font-size: 0.9rem;
+        border-radius: var(--radius-field);
+        background: var(--color-base-200);
         color: var(--color-base-content);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        font-size: 0.75rem;
+        line-height: 1.45;
     }
-
-    .unit-display-name-muted {
-        color: var(--color-secondary);
-        text-decoration: line-through;
-        opacity: 0.7;
-    }
-
-    .unit-preset-tag {
-        font-size: 0.68rem;
-        color: var(--color-secondary);
-        background: color-mix(in oklch, var(--color-secondary) 10%, transparent);
-        border: 1px solid color-mix(in oklch, var(--color-secondary) 25%, transparent);
-        border-radius: 0.25rem;
-        padding: 1px 5px;
-        white-space: nowrap;
-        flex-shrink: 0;
-    }
-
-    .unit-rename-input {
-        min-width: 160px;
-        flex-shrink: 0;
-    }
-
-    .unit-actions {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        flex-shrink: 0;
-    }
-
-    .unit-error {
-        margin-top: 8px;
-    }
-
-    .unit-empty {
-        font-size: 0.82rem;
-        color: var(--color-secondary);
-        padding: 8px 2px;
-        margin: 0;
-    }
-
-    /* ─── Create unit form ───────────────────────────────────────────────────── */
-
-    .unit-create-form {
-        border: 1px solid color-mix(in oklch, var(--color-base-300) 60%, transparent);
-        border-radius: 0.5rem;
-        padding: 12px;
-        margin-bottom: 16px;
-        background: color-mix(in oklch, var(--color-base-200) 30%, transparent);
-    }
-
-    .unit-create-title {
-        font-size: 0.88rem;
-        font-weight: 600;
-        color: var(--color-base-content);
-        margin: 0 0 4px 0;
-    }
-
-    .unit-create-desc {
-        font-size: 0.8rem;
-        color: var(--color-secondary);
-        margin: 0 0 12px 0;
-    }
-
-    .unit-create-fields {
-        margin-bottom: 12px;
-    }
-
-    .unit-create-row {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
-    }
-
-    .unit-create-field {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        flex: 1;
-        min-width: 120px;
-    }
-
-    .unit-create-actions {
-        display: flex;
-        gap: 8px;
-    }
-
-    .unit-create-trigger {
-        margin-bottom: 16px;
-    }
-
-    /* ─── Modal content ─────────────────────────────────────────────────────── */
-
-    .modal-title {
-        font-size: 0.95rem;
-        font-weight: 600;
-        color: var(--color-base-content);
-        margin: 0 0 8px 0;
-    }
-
-    .modal-body {
-        font-size: 0.85rem;
-        color: var(--color-secondary);
-        line-height: 1.5;
-        margin: 0 0 16px 0;
-    }
-
-    /* ─── FEFO tooltip trigger ─────────────────────────────────────────────── */
 
     .fefo-tooltip-trigger {
-        background: none;
-        border: none;
-        padding: 0 2px;
-        cursor: help;
-        vertical-align: middle;
         display: inline-flex;
         align-items: center;
-        color: var(--color-secondary);
+        padding: 0 2px;
+        border: 0;
+        background: none;
+        color: var(--app-muted);
+        cursor: help;
+        vertical-align: middle;
     }
 
     .fefo-tooltip-trigger:focus-visible {
@@ -2178,12 +2176,331 @@
         pointer-events: none;
     }
 
-    /* ─── FEFO selected-policy explanation ─────────────────────────────────── */
+    /* ─── Catalog cards ───────────────────────────────────────────────────── */
 
-    .fefo-selected-explanation {
-        font-size: 0.8rem;
-        color: var(--color-primary);
+    .unit-block {
+        margin-top: 14px;
+    }
+
+    .unit-block-header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        margin: 0;
+        padding: 6px 0;
+        border: 0;
+        background: transparent;
+        color: var(--app-muted);
+        font-family: inherit;
+        font-size: 0.6875rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        text-align: left;
+    }
+
+    .unit-block-toggle {
+        cursor: pointer;
+        border-radius: 6px;
+        transition: color var(--duration-fast) var(--ease-out-soft);
+    }
+
+    .unit-block-toggle:hover {
+        color: var(--color-base-content);
+    }
+
+    .unit-block-toggle:focus-visible {
+        outline: 2px solid var(--color-primary);
+        outline-offset: 2px;
+    }
+
+    .unit-count-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 20px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 9999px;
+        background: var(--color-base-200);
+        color: var(--color-base-content);
+        font-size: 0.625rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0;
+        text-transform: none;
+    }
+
+    .unit-toggle-icon {
+        margin-left: auto;
+        font-size: 0.625rem;
+    }
+
+    .unit-kind-group {
+        margin-top: 6px;
+    }
+
+    .unit-kind-label {
         display: block;
-        font-style: italic;
+        margin: 8px 0 4px;
+        font-size: 0.625rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--app-muted);
+    }
+
+    .unit-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .unit-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 7px 9px;
+        border: 1px solid var(--app-line);
+        border-radius: var(--radius-field);
+        background: var(--color-base-100);
+    }
+
+    .unit-row-archived {
+        background: var(--color-base-200);
+    }
+
+    .unit-info {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .unit-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        border: 1px solid transparent;
+        border-radius: 9999px;
+        background: var(--app-soft-primary);
+        color: color-mix(in oklch, var(--color-primary) 75%, var(--color-base-content));
+        font-size: 0.625rem;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .unit-badge[data-kind="decimal"],
+    .unit-badge[data-kind="reason"] {
+        border-color: var(--color-base-300);
+        background: var(--color-base-200);
+        color: var(--color-base-content);
+    }
+
+    .unit-display-name {
+        min-width: 0;
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: var(--color-base-content);
+        overflow-wrap: anywhere;
+    }
+
+    .unit-display-name-muted {
+        color: var(--app-muted);
+        font-weight: 500;
+    }
+
+    .unit-preset-tag {
+        padding: 2px 6px;
+        border: 1px solid var(--color-base-300);
+        border-radius: 9999px;
+        color: var(--app-muted);
+        font-size: 0.625rem;
+        white-space: nowrap;
+    }
+
+    .unit-actions {
+        flex: none;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 4px;
+    }
+
+    .unit-actions :global(.btn) {
+        height: 28px;
+        padding: 0 8px;
+        font-size: 0.6875rem;
+    }
+
+    .unit-empty {
+        margin: 0;
+        padding: 8px 0;
+        font-size: 0.75rem;
+        color: var(--app-muted);
+    }
+
+    .unit-rename-input {
+        min-width: 150px;
+        max-width: 100%;
+        height: 32px;
+        padding: 0 8px;
+        border: 1px solid var(--app-field-line);
+        border-radius: var(--radius-field);
+        background: var(--color-base-100);
+        color: var(--color-base-content);
+        font-size: 0.8125rem;
+    }
+
+    .unit-rename-input:focus,
+    .unit-rename-input:focus-visible {
+        outline: none;
+        border-color: var(--color-primary);
+        box-shadow: var(--app-shadow-focus);
+    }
+
+    .unit-error {
+        margin-top: 8px;
+    }
+
+    .unit-create-form {
+        margin-top: 12px;
+        padding: 12px;
+        border: 1px dashed var(--app-field-line);
+        border-radius: var(--radius-field);
+        background: var(--color-base-200);
+    }
+
+    .unit-create-title {
+        margin: 0;
+        font-size: 0.8125rem;
+        font-weight: 700;
+        color: var(--color-base-content);
+    }
+
+    .unit-create-desc {
+        margin: 2px 0 0;
+        font-size: 0.6875rem;
+        line-height: 1.5;
+        color: var(--app-muted);
+    }
+
+    .unit-create-fields {
+        margin-top: 8px;
+    }
+
+    .unit-create-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 8px;
+    }
+
+    .unit-create-field {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+    }
+
+    .unit-create-field .fieldset-label {
+        display: block;
+        margin: 0 0 4px;
+        padding: 0;
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--color-base-content);
+    }
+
+    .unit-create-field .input {
+        width: 100%;
+        height: 38px;
+        padding: 0 10px;
+        border: 1px solid var(--app-field-line);
+        border-radius: var(--radius-field);
+        background: var(--color-base-100);
+        color: var(--color-base-content);
+        font-size: 0.8125rem;
+    }
+
+    .unit-create-field .input:focus,
+    .unit-create-field .input:focus-visible {
+        outline: none;
+        border-color: var(--color-primary);
+        box-shadow: var(--app-shadow-focus);
+    }
+
+    .unit-create-field :global(.lb-trigger) {
+        min-height: 38px;
+        padding: 7px 10px;
+        border-color: var(--app-field-line);
+        font-size: 0.8125rem;
+    }
+
+    .unit-create-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+    }
+
+    .unit-create-trigger {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
+    }
+
+    /* ─── Modal content ───────────────────────────────────────────────────── */
+
+    .modal-title {
+        margin: 0 0 8px;
+        font-size: 1.0625rem;
+        font-weight: 700;
+        line-height: 1.3;
+        color: var(--color-base-content);
+    }
+
+    .modal-body {
+        margin: 0;
+        font-size: 0.8125rem;
+        line-height: 1.55;
+        color: var(--app-muted);
+    }
+
+    @media (max-width: 1180px) {
+        .settings-grid,
+        .catalog-grid {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    @media (max-width: 760px) {
+        .setting-row {
+            flex-direction: column;
+        }
+
+        .setting-control {
+            width: 100%;
+            justify-content: flex-start;
+        }
+
+        .unit-create-row {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .page,
+        .settings-tab,
+        .unit-block-toggle {
+            animation: none;
+            transition: none;
+        }
     }
 </style>

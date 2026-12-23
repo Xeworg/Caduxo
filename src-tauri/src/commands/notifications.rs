@@ -19,8 +19,8 @@
 //!
 //! - `list_due_notifications(today?, locale?)` — returns enriched candidate
 //!   rows whose alert window contains `today`, excluding any lot already
-//!   logged for `today`. Defaults to today (UTC) when `today` is omitted or
-//!   blank.
+//!   logged for `today`. Defaults to today's local calendar date when `today`
+//!   is omitted or blank.
 //! - `mark_notification_shown(input, locale?)` — records `notification_log`
 //!   so the lot is not surfaced again for the same day. Idempotent. Returns
 //!   `NotFound` for unknown lot ids.
@@ -48,8 +48,8 @@ fn resolve_locale(locale: Option<String>) -> Locale {
 
 /// Returns active lots whose alert window contains `today`, enriched with
 /// product, store, and location context, excluding any lot already logged
-/// for `today`. When `today` is omitted (or blank), the current UTC date is
-/// used.
+/// for `today`. When `today` is omitted (or blank), the current local calendar
+/// date is used.
 ///
 /// `locale` (BCP-47 tag, optional) is forwarded to `localize_validation`
 /// so the strict `YYYY-MM-DD` `notification_date` validation raised by the
@@ -76,8 +76,8 @@ pub async fn list_due_notifications(
 
 /// Records that a notification was shown for `(expiry_lot_id, notification_date)`.
 /// Idempotent: repeat calls for the same pair return the same row without
-/// raising an error. `notification_date` defaults to today (UTC) when omitted.
-/// Returns `NotFound` for unknown lot ids.
+/// raising an error. `notification_date` defaults to today's local calendar
+/// date when omitted. Returns `NotFound` for unknown lot ids.
 ///
 /// `locale` (BCP-47 tag, optional) is forwarded to `localize_validation`
 /// and `localize_not_found` so the strict `YYYY-MM-DD` `notification_date`

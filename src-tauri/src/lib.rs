@@ -27,10 +27,27 @@ const DB_FILE_NAME: &str = "caduxo.db";
 /// Runs the Tauri application.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_os::init())
+        // Backend-only updater plugin with default state. No updater
+        // capability is granted to the webview; our typed commands validate
+        // compile-time key/feed configuration before touching the plugin API.
+        .plugin(tauri_plugin_updater::Builder::new().build());
+
+    // Optional user-session login startup uses the official Tauri v2 autostart
+    // plugin. It is initialized on Windows and Linux and never enables
+    // registration on its own; ConfigurationPage reads the OS status and
+    // toggles it on user request.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    let builder = builder.plugin(
+        tauri_plugin_autostart::Builder::new()
+            .app_name("Caduxo")
+            .build(),
+    );
+
+    builder
         .setup(|app| {
             tauri::async_runtime::block_on(async_init(app)).map_err(|e| {
                 tracing::error!(error = %e, "Setup failed");
@@ -49,6 +66,12 @@ pub fn run() {
             commands::stores::get_settings,
             commands::stores::update_settings,
             commands::stores::has_store,
+            // Optional OS login startup (T4 / S1)
+            commands::autostart::get_windows_startup_status,
+            commands::autostart::set_windows_startup_enabled,
+            // In-app GitHub updater (T7 / S6 + S7)
+            commands::updater::check_for_update,
+            commands::updater::install_update,
             commands::products::list_categories,
             commands::products::list_categories_search,
             commands::products::create_category,
@@ -170,8 +193,28 @@ async fn async_init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> 
         });
     app.manage(AppState::new(
         Arc::new(Mutex::new(pool)),
+        app_data.clone(),
         db_path,
         initial_close_behavior,
+    ));
+
+    // 5b. Register backend updater orchestration. Missing/blank compile-time
+    // public key or invalid feed leaves configuration as None so every check
+    // fails closed before any network/download/backup/install call.
+    let updater_config = match services::updater::trusted_updater_config_from_env() {
+        Ok(config) => Some(config),
+        Err(error) => {
+            tracing::warn!(
+                error = %error,
+                "In-app updater unavailable; update checks will fail closed"
+            );
+            None
+        }
+    };
+    app.manage(services::updater::UpdaterService::new(
+        services::updater::OfficialUpdateEngine::new(app.handle().clone()),
+        services::updater::SqlitePreUpdateBackup,
+        updater_config,
     ));
 
     // 6. Install the desktop lifecycle (tray icon + close-window handler).

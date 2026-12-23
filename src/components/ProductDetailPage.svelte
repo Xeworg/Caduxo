@@ -32,6 +32,7 @@
     import Badge from "./ui/Badge.svelte";
     import Icon from "./ui/Icon.svelte";
     import Combobox from "./ui/Combobox.svelte";
+    import LoadingState from "./ui/LoadingState.svelte";
     import LotForm from "./LotForm.svelte";
     import ResolveQuantityDialog from "./ResolveQuantityDialog.svelte";
     import ArchiveLotDialog from "./ArchiveLotDialog.svelte";
@@ -262,6 +263,17 @@
         return "urgency-normal";
     }
 
+    function urgencyVariant(
+        expiryDate: string,
+    ): "expired" | "today" | "alert" | "soon" | "normal" {
+        const days = daysUntilExpiry(expiryDate);
+        if (days < 0) return "expired";
+        if (days <= 1) return "today";
+        if (days <= 7) return "alert";
+        if (days <= 30) return "soon";
+        return "normal";
+    }
+
     function urgencyLabel(expiryDate: string): string {
         const days = daysUntilExpiry(expiryDate);
         if (days < 0) return $LL.products.detail.lot.urgencyExpired();
@@ -310,26 +322,30 @@
 
 <div class="detail-page">
 <div class="detail-toolbar">
-<button type="button" class="btn-secondary btn-small" on:click={onBack}>
+<Button variant="outline" size="sm" onclick={onBack}>
 {$LL.products.detail.backToList()}
-</button>
+</Button>
 </div>
 
 {#if loading && !detail}
-<p class="loading">{$LL.products.detail.loading()}</p>
+<div class="detail-state loading">
+<LoadingState variant="text" label={$LL.products.detail.loading()} />
+</div>
 {:else if errorMsg && !detail}
-<div class="alert alert-error" role="alert">{errorMsg}</div>
-<button type="button" class="btn-secondary" on:click={load}>{$LL.products.detail.retry()}</button>
+<div class="detail-state">
+<Alert variant="error">{errorMsg}</Alert>
+<Button variant="outline" onclick={load}>{$LL.products.detail.retry()}</Button>
+</div>
 {:else if detail}
 {@const product = detail.product}
-<header class="detail-header">
-<div>
+<header class="detail-header surface-card">
+<div class="detail-head-main">
 <div class="title-row">
 <h2>{product.description}</h2>
 {#if lifecycleOf(product) === "retired"}
-<span class="badge-retired">{$LL.products.lifecycleRetired()}</span>
+<span class="badge-retired"><Badge semantic="retired" size="sm" dot>{$LL.products.lifecycleRetired()}</Badge></span>
 {:else if !product.is_active}
-<span class="badge-inactive">{$LL.products.lifecycleArchived()}</span>
+<span class="badge-inactive"><Badge semantic="neutral" size="sm" dot>{$LL.products.lifecycleArchived()}</Badge></span>
 {/if}
 </div>
 <div class="meta-row">
@@ -352,20 +368,20 @@
 
 <div class="detail-actions">
 {#if lifecycleOf(product) !== "retired"}
-<button
-type="button"
-class="btn-secondary"
-on:click={() => onEdit(product)}
+<Button
+variant="outline"
+size="sm"
+onclick={() => onEdit(product)}
 >
 {$LL.products.detail.edit()}
-</button>
+</Button>
 {/if}
 
 {#if lifecycleOf(product) === "active"}
   {#if !confirmingArchive}
   <button
   type="button"
-  class="btn-danger"
+  class="btn-danger btn-small"
   on:click={() => (confirmingArchive = true)}
   >
   {$LL.products.detail.archive()}
@@ -380,18 +396,18 @@ on:click={() => onEdit(product)}
   >
   {$LL.products.detail.yesArchive()}
   </button>
-  <button
-  type="button"
-  class="btn-secondary btn-small"
-  on:click={() => (confirmingArchive = false)}
+  <Button
+  variant="outline"
+  size="sm"
+  onclick={() => (confirmingArchive = false)}
   >
   {$LL.common.cancel()}
-  </button>
+  </Button>
   </span>
   {/if}
   <button
   type="button"
-  class="btn-danger"
+  class="btn-danger btn-small"
   on:click={() => (confirmingRetire = true)}
   >
   {$LL.products.retire()}
@@ -399,35 +415,35 @@ on:click={() => onEdit(product)}
 
 {:else if lifecycleOf(product) === "archived"}
   {#if !confirmingUnarchive}
-  <button
-  type="button"
-  class="btn-secondary"
-  on:click={() => (confirmingUnarchive = true)}
+  <Button
+  variant="outline"
+  size="sm"
+  onclick={() => (confirmingUnarchive = true)}
   >
   {$LL.products.unarchive()}
-  </button>
+  </Button>
   {:else}
   <span class="archive-confirm">
   {$LL.products.detail.unarchiveConfirm()}
-  <button
-  type="button"
-  class="btn-primary btn-small"
-  on:click={confirmUnarchive}
+  <Button
+  variant="primary"
+  size="sm"
+  onclick={confirmUnarchive}
   >
   {$LL.common.confirm()}
-  </button>
-  <button
-  type="button"
-  class="btn-secondary btn-small"
-  on:click={() => (confirmingUnarchive = false)}
+  </Button>
+  <Button
+  variant="outline"
+  size="sm"
+  onclick={() => (confirmingUnarchive = false)}
   >
   {$LL.common.cancel()}
-  </button>
+  </Button>
   </span>
   {/if}
   <button
   type="button"
-  class="btn-danger"
+  class="btn-danger btn-small"
   on:click={() => (confirmingRetire = true)}
   >
   {$LL.products.retire()}
@@ -437,7 +453,7 @@ on:click={() => onEdit(product)}
 </header>
 
         {#if errorMsg}
-            <div class="alert alert-error" role="alert">{errorMsg}</div>
+            <Alert variant="error">{errorMsg}</Alert>
         {/if}
 
         <!-- ── Lifecycle banner ──────────────────────────────────────────────── -->
@@ -452,11 +468,11 @@ on:click={() => onEdit(product)}
         {/if}
 
         <!-- ── Barcodes ──────────────────────────────────────────────────────── -->
-        <section class="section">
-            <div class="section-header">
-                <h3>{$LL.products.detail.barcode.title()}</h3>
+        <section class="section surface-card">
+            <div class="section-header surface-card-header">
+                <h3 class="surface-card-title">{$LL.products.detail.barcode.title()}</h3>
             </div>
-
+            <div class="section-body">
             {#if detail.barcodes.length === 0}
                 <p class="empty-hint">{$LL.products.detail.noBarcodeYet()}</p>
             {:else}
@@ -469,7 +485,7 @@ on:click={() => onEdit(product)}
                                     <span class="barcode-type">{b.barcode_type}</span>
                                 {/if}
                                 {#if b.is_primary}
-                                    <span class="badge-primary">{$LL.products.detail.primary()}</span>
+                                    <span class="badge-primary"><Badge semantic="success" size="sm">{$LL.products.detail.primary()}</Badge></span>
                                 {/if}
                             </div>
                             {#if lifecycleOf(product) === "active"}
@@ -492,9 +508,10 @@ on:click={() => onEdit(product)}
             {#if lifecycleOf(product) === "active"}
                 <form class="barcode-form" on:submit|preventDefault={submitBarcode}>
                     <div class="grid-2">
-                        <label>
-                            {$LL.products.detail.barcode.valueLabel()}
+                        <label class="field-label">
+                            <span>{$LL.products.detail.barcode.valueLabel()}</span>
                             <input
+                                class="field-input"
                                 type="text"
                                 bind:value={barcodeValue}
                                 placeholder={$LL.products.placeholders.barcode()}
@@ -510,35 +527,42 @@ on:click={() => onEdit(product)}
                         />
                     </div>
                     <label class="checkbox-label">
-                        <input type="checkbox" bind:checked={isPrimary} />
-                        {$LL.products.detail.barcode.setAsPrimary()}
+                        <input
+                            type="checkbox"
+                            class="checkbox checkbox-sm checkbox-primary"
+                            bind:checked={isPrimary}
+                        />
+                        <span>{$LL.products.detail.barcode.setAsPrimary()}</span>
                     </label>
                     {#if barcodeError}
-                        <div class="alert alert-error inline-error" role="alert">
-                            {barcodeError}
+                        <div class="inline-error">
+                            <Alert variant="error">{barcodeError}</Alert>
                         </div>
                     {/if}
                     <div class="form-actions">
-                        <button
+                        <Button
                             type="submit"
-                            class="btn-primary btn-small"
+                            variant="primary"
+                            size="sm"
                             disabled={addingBarcode}
                         >
                             {addingBarcode ? $LL.products.detail.barcode.adding() : $LL.products.detail.barcode.addBarcode()}
-                        </button>
+                        </Button>
                     </div>
                 </form>
             {:else}
                 <p class="hint-muted">{$LL.products.archivedProducts()}</p>
             {/if}
+            </div>
         </section>
 
         <!-- ── Lifecycle history (read-only) ───────────────────────────────────── -->
         {#if lifecycleEvents.length > 0}
-            <section class="section">
-                <div class="section-header">
-                    <h3>{$LL.products.lifecycleEvents()}</h3>
+            <section class="section surface-card">
+                <div class="section-header surface-card-header">
+                    <h3 class="surface-card-title">{$LL.products.lifecycleEvents()}</h3>
                 </div>
+                <div class="section-body">
                 <ul class="lifecycle-events">
                     {#each lifecycleEvents as event (event.id)}
                         <li class="lifecycle-event">
@@ -582,29 +606,30 @@ on:click={() => onEdit(product)}
                         </li>
                     {/each}
                 </ul>
+                </div>
             </section>
         {/if}
 
         <!-- ── Expiry lots ──────────────────────────────────────────────────── -->
-        <section class="section">
-            <div class="section-header">
-                <h3>{$LL.products.detail.expiryLots()}</h3>
+        <section class="section surface-card">
+            <div class="section-header surface-card-header">
+                <h3 class="surface-card-title">{$LL.products.detail.expiryLots()}</h3>
                 {#if lifecycleOf(product) === "active"}
-                    <button
-                        type="button"
-                        class="btn-primary btn-small"
-                        on:click={() => {
+                    <Button
+                        variant="primary"
+                        size="sm"
+                        onclick={() => {
                             editingLot = null;
                             showLotForm = true;
                         }}
                     >
                         {$LL.products.detail.newLot()}
-                    </button>
+                    </Button>
                 {/if}
             </div>
-
+            <div class="section-body">
             {#if lotError}
-                <div class="alert alert-error" role="alert">{lotError}</div>
+                <Alert variant="error">{lotError}</Alert>
             {/if}
 
             {#if showLotForm}
@@ -630,7 +655,9 @@ on:click={() => onEdit(product)}
                     {#each lots as lot (lot.id)}
                         <li class="lot-item">
                             <div class="lot-urgency {urgencyClass(lot.expiry_date)}">
-                                <span class="urgency-badge">{urgencyLabel(lot.expiry_date)}</span>
+                                <Badge urgency={urgencyVariant(lot.expiry_date)} size="sm" dot>
+                                    {urgencyLabel(lot.expiry_date)}
+                                </Badge>
                             </div>
                             <div class="lot-info">
                                 <span class="lot-qty">
@@ -642,9 +669,9 @@ on:click={() => onEdit(product)}
                                     <span class="lot-location">{lotLocationLabel(lot)}</span>
                                 {/if}
                                 {#if lot.status === "archived"}
-                                    <span class="badge-archived">{$LL.products.detail.lot.archived()}</span>
+                                    <span class="badge-archived"><Badge semantic="neutral" size="sm">{$LL.products.detail.lot.archived()}</Badge></span>
                                 {:else if lot.status === "resolved"}
-                                    <span class="badge-resolved">{$LL.products.detail.lot.resolved()}</span>
+                                    <span class="badge-resolved"><Badge semantic="success" size="sm">{$LL.products.detail.lot.resolved()}</Badge></span>
                                 {/if}
                             </div>
                             <div class="lot-actions">
@@ -702,6 +729,7 @@ on:click={() => onEdit(product)}
                     {/each}
                 </ul>
             {/if}
+            </div>
         </section>
     {/if}
 </div>
@@ -743,7 +771,7 @@ on:click={() => onEdit(product)}
                         >
                             Next →
                         </Button>
-                        <Button type="button" variant="ghost" onclick={cancelRetire}>
+                        <Button type="button" variant="outline" onclick={cancelRetire}>
                             {$LL.common.cancel()}
                         </Button>
                     </div>
@@ -760,20 +788,22 @@ on:click={() => onEdit(product)}
                     <label class="checkbox-wrapper">
                         <input
                             type="checkbox"
+                            class="checkbox checkbox-sm checkbox-primary"
                             bind:checked={retireSecondConfirm}
                         />
                         {$LL.products.retireConfirm()}
                     </label>
                 </div>
                 <div class="modal-actions">
-                    <Button
-                        variant="danger"
+                    <button
+                        type="button"
+                        class="btn-danger"
                         disabled={!retireSecondConfirm}
-                        onclick={submitRetire}
+                        on:click={submitRetire}
                     >
                         {$LL.products.retire()} {$LL.products.retired()}
-                    </Button>
-                    <Button type="button" variant="ghost" onclick={cancelRetire}>
+                    </button>
+                    <Button type="button" variant="outline" onclick={cancelRetire}>
                         {$LL.common.cancel()}
                     </Button>
                 </div>
@@ -806,36 +836,38 @@ on:click={() => onEdit(product)}
     .detail-page {
         display: flex;
         flex-direction: column;
-        gap: 20px;
+        gap: 16px;
+        width: 100%;
+        max-width: 1080px;
+        min-width: 0;
     }
 
     .detail-toolbar {
         display: flex;
         align-items: center;
         gap: 8px;
+        flex-wrap: wrap;
     }
 
-    .loading {
-        color: color-mix(in oklch, var(--color-base-content) 70%, transparent);
-        font-style: italic;
+    .detail-state {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+        max-width: 640px;
     }
 
-    .alert {
-        padding: 10px 14px;
-        border-radius: 6px;
-        font-size: 0.9rem;
-    }
-
-    .alert-error {
-        background: color-mix(in oklch, var(--color-error) 12%, transparent);
-        color: var(--color-error);
-        border: 1px solid color-mix(in oklch, var(--color-error) 35%, transparent);
-    }
-
-    .inline-error {
-        margin: 4px 0 0;
-        padding: 6px 10px;
-        font-size: 0.8rem;
+    .detail-state.loading {
+        flex-direction: row;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        border: 1px solid var(--color-base-300);
+        border-radius: var(--radius-box);
+        background: var(--color-base-100);
+        box-shadow: var(--app-shadow-card);
+        color: var(--app-muted);
+        font-size: 0.8125rem;
     }
 
     /* ── Header ─────────────────────────────────────────────────────────────── */
@@ -845,6 +877,12 @@ on:click={() => onEdit(product)}
         justify-content: space-between;
         gap: 16px;
         flex-wrap: wrap;
+        padding: 18px 20px;
+    }
+
+    .detail-head-main {
+        flex: 1 1 320px;
+        min-width: 0;
     }
 
     .title-row {
@@ -856,44 +894,69 @@ on:click={() => onEdit(product)}
 
     .detail-header h2 {
         margin: 0;
-        font-size: 1.3rem;
+        font-size: 1.25rem;
+        line-height: 1.3;
+        font-weight: 700;
         color: var(--color-base-content);
+    }
+
+    .badge-retired,
+    .badge-inactive,
+    .badge-primary,
+    .badge-archived,
+    .badge-resolved {
+        display: inline-flex;
+        align-items: center;
     }
 
     .meta-row {
         display: flex;
         flex-wrap: wrap;
-        gap: 10px;
-        margin-top: 6px;
+        gap: 8px;
+        margin-top: 8px;
         align-items: center;
     }
 
     .sku {
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 0.85rem;
+        font-size: 0.75rem;
+        font-weight: 600;
         background: var(--color-base-200);
+        border: 1px solid var(--app-line);
         color: var(--color-base-content);
         padding: 2px 8px;
-        border-radius: 4px;
+        border-radius: var(--radius-selector);
     }
 
     .category-badge {
-        font-size: 0.78rem;
-        background: color-mix(in oklch, var(--color-primary) 12%, transparent);
-        color: var(--color-primary);
+        display: inline-flex;
+        align-items: center;
         padding: 2px 8px;
-        border-radius: 999px;
+        border: 1px solid color-mix(in oklch, var(--color-primary) 28%, transparent);
+        border-radius: 9999px;
+        background: var(--app-soft-primary);
+        color: var(--color-base-content);
+        font-size: 0.75rem;
+        font-weight: 500;
+        line-height: 1.4;
+    }
+
+    .category-badge--uncat {
+        background: var(--color-base-200);
+        border-color: var(--color-base-300);
+        color: var(--app-muted);
     }
 
     .meta {
-        font-size: 0.82rem;
-        color: color-mix(in oklch, var(--color-base-content) 75%, transparent);
+        font-size: 0.8125rem;
+        color: var(--app-muted);
     }
 
     .notes {
-        margin: 8px 0 0;
-        font-size: 0.88rem;
-        color: color-mix(in oklch, var(--color-base-content) 75%, transparent);
+        margin: 10px 0 0;
+        font-size: 0.875rem;
+        line-height: 1.5;
+        color: var(--app-muted);
         white-space: pre-wrap;
     }
 
@@ -901,46 +964,96 @@ on:click={() => onEdit(product)}
         display: flex;
         align-items: center;
         gap: 8px;
+        flex-wrap: wrap;
         flex-shrink: 0;
     }
 
     .archive-confirm {
         display: inline-flex;
         align-items: center;
+        flex-wrap: wrap;
         gap: 6px;
-        font-size: 0.85rem;
-        color: var(--color-error);
+        padding: 2px 6px 2px 10px;
+        border: 1px solid color-mix(in oklch, var(--color-error) 35%, transparent);
+        border-radius: var(--radius-field);
+        background: var(--app-soft-error);
+        color: var(--color-base-content);
+        font-size: 0.8125rem;
+    }
+
+    /* ── Soft destructive buttons (artboard btn-soft-error, AA text) ───────── */
+    .btn-danger {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 40px;
+        padding: 0 16px;
+        border: 1px solid var(--color-error);
+        border-radius: var(--radius-field);
+        background: var(--app-soft-error);
+        color: var(--color-base-content);
+        font: inherit;
+        font-size: 0.875rem;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+        transition:
+            background-color var(--duration-fast) var(--ease-out-soft),
+            border-color var(--duration-fast) var(--ease-out-soft);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+        background: color-mix(in oklch, var(--color-error) 24%, var(--color-base-100));
+    }
+
+    .btn-danger:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+    }
+
+    .btn-danger.btn-small {
+        height: 32px;
+        padding: 0 10px;
+        font-size: 0.75rem;
     }
 
     /* ── Sections ──────────────────────────────────────────────────────────── */
     .section {
-        background: var(--color-base-100);
-        border: 1px solid var(--color-base-200);
-        border-radius: 10px;
-        padding: 18px 20px;
+        overflow: hidden;
     }
 
     .section-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        margin-bottom: 12px;
+        gap: 12px;
+        flex-wrap: wrap;
     }
 
     .section-header h3 {
         margin: 0;
-        font-size: 1rem;
+        font-size: 0.9375rem;
+        line-height: 1.3;
+        font-weight: 700;
         color: var(--color-base-content);
+    }
+
+    .section-body {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 16px 18px;
     }
 
     /* ── Barcodes ──────────────────────────────────────────────────────────── */
     .barcode-list {
         list-style: none;
-        margin: 0 0 14px;
+        margin: 0;
         padding: 0;
         display: flex;
         flex-direction: column;
-        gap: 4px;
+        gap: 8px;
     }
 
     .barcode-item {
@@ -950,7 +1063,8 @@ on:click={() => onEdit(product)}
         gap: 10px;
         padding: 8px 10px;
         background: var(--color-base-200);
-        border-radius: 6px;
+        border: 1px solid var(--app-line);
+        border-radius: var(--radius-field);
     }
 
     .barcode-info {
@@ -958,123 +1072,94 @@ on:click={() => onEdit(product)}
         align-items: center;
         gap: 8px;
         flex-wrap: wrap;
+        min-width: 0;
     }
 
     .barcode-value {
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 0.85rem;
+        font-size: 0.8125rem;
+        font-weight: 600;
         color: var(--color-base-content);
+        overflow-wrap: anywhere;
     }
 
     .barcode-type {
-        font-size: 0.74rem;
-        color: color-mix(in oklch, var(--color-base-content) 70%, transparent);
-        background: var(--color-base-200);
+        font-size: 0.6875rem;
+        color: var(--app-muted);
+        background: var(--color-base-100);
+        border: 1px solid var(--color-base-300);
         padding: 1px 6px;
         border-radius: 4px;
-    }
-
-    .badge-primary {
-        font-size: 0.7rem;
-        background: color-mix(in oklch, var(--color-success) 18%, transparent);
-        color: var(--color-success);
-        padding: 1px 6px;
-        border-radius: 4px;
-    }
-
-    .badge-inactive {
-        font-size: 0.7rem;
-        background: var(--color-base-200);
-        color: color-mix(in oklch, var(--color-base-content) 60%, transparent);
-        border-radius: 4px;
-        padding: 2px 7px;
-    }
-
-    .badge-archived {
-        font-size: 0.7rem;
-        background: var(--color-base-200);
-        color: color-mix(in oklch, var(--color-base-content) 60%, transparent);
-        padding: 1px 6px;
-        border-radius: 4px;
-    }
-
-    .badge-resolved {
-        font-size: 0.7rem;
-        background: color-mix(in oklch, var(--color-success) 18%, transparent);
-        color: var(--color-success);
-        padding: 1px 6px;
-        border-radius: 4px;
-    }
-
-    .btn-icon {
-        background: none;
-        border: none;
-        cursor: pointer;
-        font-size: 0.95rem;
-        padding: 2px 6px;
-        color: color-mix(in oklch, var(--color-base-content) 70%, transparent);
-    }
-
-    .btn-icon:hover {
-        color: var(--color-base-content);
-    }
-
-    .btn-danger-icon {
-        color: var(--color-error);
-    }
-
-    .btn-danger-icon:hover {
-        color: color-mix(in oklch, var(--color-error) 80%, black);
+        white-space: nowrap;
     }
 
     /* ── Barcode add form ──────────────────────────────────────────────────── */
     .barcode-form {
         display: flex;
         flex-direction: column;
-        gap: 10px;
-        border-top: 1px dashed var(--color-base-300);
+        gap: 12px;
+        border-top: 1px solid var(--app-line);
         padding-top: 14px;
-        margin-top: 4px;
     }
 
     .grid-2 {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         gap: 12px;
+        align-items: start;
     }
 
-    label {
+    .field-label {
         display: flex;
         flex-direction: column;
         gap: 4px;
-        font-size: 0.85rem;
+        font-size: 0.8125rem;
+        font-weight: 600;
         color: var(--color-base-content);
     }
 
-    label input[type="text"] {
-        padding: 7px 10px;
-        border: 1px solid var(--color-base-300);
-        border-radius: 6px;
-        font-size: 0.9rem;
-        font-family: inherit;
+    .field-input {
+        width: 100%;
+        height: 38px;
+        padding: 0 10px;
+        border: 1px solid var(--app-field-line);
+        border-radius: var(--radius-field);
         background: var(--color-base-100);
         color: var(--color-base-content);
+        font: inherit;
+        font-size: 0.8125rem;
+        transition:
+            border-color var(--duration-fast) var(--ease-out-soft),
+            box-shadow var(--duration-fast) var(--ease-out-soft);
     }
 
-    label input:focus {
-        outline: 2px solid var(--color-primary);
+    .field-input::placeholder {
+        color: var(--app-muted-65);
+        opacity: 1;
+    }
+
+    .field-input:focus-visible {
+        outline: none;
         border-color: var(--color-primary);
+        box-shadow: var(--app-shadow-focus);
     }
 
     .checkbox-label {
-        flex-direction: row;
+        display: flex;
         align-items: center;
         gap: 8px;
         cursor: pointer;
+        font-size: 0.8125rem;
+        line-height: 1.4;
+        color: var(--color-base-content);
     }
 
     .checkbox-label input[type="checkbox"] {
-        width: auto;
+        flex: none;
+    }
+
+    .inline-error {
+        max-width: 100%;
     }
 
     .form-actions {
@@ -1083,83 +1168,20 @@ on:click={() => onEdit(product)}
         flex-wrap: wrap;
     }
 
-    /* ── Local buttons (kept as-is for markup compatibility; tokens now
-       drive the colour so the buttons adapt to `caduxo-light` and `dark`) */
-    .btn-primary {
-        background: var(--color-primary);
-        color: var(--color-primary-content);
-        border: none;
-        border-radius: 6px;
-        padding: 8px 16px;
-        font-size: 0.9rem;
-        cursor: pointer;
-        font-family: inherit;
-    }
-
-    .btn-primary:hover:not(:disabled) {
-        background: color-mix(in oklch, var(--color-primary) 88%, black);
-    }
-
-    .btn-primary:disabled {
-        opacity: 0.6;
-        cursor: not-allowed;
-    }
-
-    .btn-secondary {
-        background: var(--color-base-100);
-        color: var(--color-base-content);
-        border: 1px solid var(--color-base-300);
-        border-radius: 6px;
-        padding: 8px 16px;
-        font-size: 0.9rem;
-        cursor: pointer;
-        font-family: inherit;
-    }
-
-    .btn-secondary:hover:not(:disabled) {
-        background: var(--color-base-200);
-    }
-
-    .btn-danger {
-        background: var(--color-base-100);
-        color: var(--color-error);
-        border: 1px solid color-mix(in oklch, var(--color-error) 35%, transparent);
-        border-radius: 6px;
-        padding: 8px 16px;
-        font-size: 0.9rem;
-        cursor: pointer;
-        font-family: inherit;
-    }
-
-    .btn-danger:hover {
-        background: color-mix(in oklch, var(--color-error) 10%, transparent);
-    }
-
-    .btn-small {
-        padding: 5px 12px;
-        font-size: 0.82rem;
-    }
-
-    .empty-hint {
-        color: color-mix(in oklch, var(--color-base-content) 55%, transparent);
-        font-size: 0.85rem;
-        font-style: italic;
-        margin: 0 0 10px;
-    }
-
+    .empty-hint,
     .hint-muted {
-        color: color-mix(in oklch, var(--color-base-content) 55%, transparent);
-        font-size: 0.82rem;
-        font-style: italic;
-        margin: 8px 0 0;
+        color: var(--app-muted);
+        font-size: 0.8125rem;
+        line-height: 1.5;
+        margin: 0;
     }
 
     /* ── Sub-form wrapper ──────────────────────────────────────────────────── */
     .sub-form {
         background: var(--color-base-200);
-        border: 1px solid var(--color-base-300);
-        border-radius: 8px;
-        padding: 16px;
+        border: 1px dashed var(--app-field-line);
+        border-radius: var(--radius-field);
+        padding: 14px;
     }
 
     /* ── Expiry lots list ──────────────────────────────────────────────────── */
@@ -1169,156 +1191,186 @@ on:click={() => onEdit(product)}
         padding: 0;
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 8px;
     }
 
     .lot-item {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 12px;
         padding: 10px 12px;
         background: var(--color-base-200);
-        border-radius: 7px;
-        border: 1px solid var(--color-base-300);
+        border: 1px solid var(--app-line);
+        border-radius: var(--radius-field);
     }
 
     .lot-urgency {
-        flex-shrink: 0;
-    }
-
-    .urgency-badge {
-        display: inline-block;
-        font-size: 0.7rem;
-        font-weight: 600;
-        padding: 2px 7px;
-        border-radius: 999px;
-        min-width: 48px;
-        text-align: center;
-    }
-
-    .urgency-expired .urgency-badge {
-        background: color-mix(in oklch, var(--color-error) 12%, transparent);
-        color: var(--color-error);
-    }
-
-    .urgency-critical .urgency-badge {
-        background: color-mix(in oklch, var(--color-error) 15%, transparent);
-        color: var(--color-error);
-    }
-
-    .urgency-warning .urgency-badge {
-        background: color-mix(in oklch, var(--color-warning) 18%, transparent);
-        color: color-mix(in oklch, var(--color-warning) 70%, var(--color-base-content));
-    }
-
-    .urgency-normal .urgency-badge {
-        background: color-mix(in oklch, var(--color-success) 15%, transparent);
-        color: var(--color-success);
+        flex: none;
+        display: inline-flex;
     }
 
     .lot-info {
         flex: 1;
+        min-width: 0;
         display: flex;
         align-items: center;
-        gap: 8px;
         flex-wrap: wrap;
-        font-size: 0.85rem;
+        gap: 8px;
+        font-size: 0.8125rem;
         color: var(--color-base-content);
     }
 
     .lot-qty {
-        font-weight: 500;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
     }
 
     .lot-date {
-        color: color-mix(in oklch, var(--color-base-content) 75%, transparent);
+        color: var(--app-muted);
+        font-variant-numeric: tabular-nums;
     }
 
     .lot-batch {
-        font-size: 0.74rem;
-        background: var(--color-base-300);
-        color: var(--color-base-content);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.6875rem;
         padding: 1px 6px;
+        border: 1px solid var(--app-line);
         border-radius: 4px;
+        background: var(--color-base-100);
+        color: var(--color-base-content);
     }
 
     .lot-location {
-        font-size: 0.74rem;
-        color: color-mix(in oklch, var(--color-base-content) 70%, transparent);
-        background: var(--color-base-200);
+        font-size: 0.6875rem;
         padding: 1px 6px;
+        border: 1px solid var(--app-line);
         border-radius: 4px;
+        background: var(--color-base-100);
+        color: var(--app-muted);
     }
 
     .lot-actions {
         display: flex;
         align-items: center;
-        gap: 2px;
-        flex-shrink: 0;
+        justify-content: flex-end;
+        gap: 4px;
+        flex: none;
+        flex-wrap: wrap;
+    }
+
+    /* Icon buttons inside the detail surface match artboard .icon-btn */
+    .detail-page :global(.btn.btn-square) {
+        border: 1px solid var(--color-base-300);
+        background: var(--color-base-100);
+        color: var(--color-base-content);
+        transition:
+            background-color var(--duration-fast) var(--ease-out-soft),
+            border-color var(--duration-fast) var(--ease-out-soft);
+    }
+
+    .detail-page :global(.btn.btn-square:hover) {
+        background: var(--color-base-200);
+        border-color: var(--app-field-line);
+    }
+
+    .detail-page :global(.btn-outline) {
+        border-color: var(--app-field-line);
+        background: var(--color-base-100);
+        color: var(--color-base-content);
+    }
+
+    .detail-page :global(.btn-outline:hover) {
+        background: var(--color-base-200);
+        border-color: var(--app-field-line);
     }
 
     /* ── Lifecycle banners ─────────────────────────────────────────────────── */
     .lifecycle-banner {
-        padding: 10px 14px;
-        border-radius: 6px;
-        font-size: 0.88rem;
+        padding: 10px 12px;
+        border: 1px solid var(--color-base-300);
+        border-left: 4px solid var(--color-primary);
+        border-radius: var(--radius-field);
+        background: var(--color-base-100);
+        color: var(--color-base-content);
+        font-size: 0.8125rem;
+        line-height: 1.5;
     }
 
     .banner-archived {
-        background: color-mix(in oklch, var(--color-base-300) 60%, transparent);
-        color: var(--color-base-content);
-        border: 1px solid var(--color-base-300);
+        background: var(--color-base-200);
+        border-left-color: color-mix(in oklch, var(--color-base-content) 45%, transparent);
     }
 
     .banner-retired {
-        background: color-mix(in oklch, var(--color-warning) 12%, transparent);
-        color: color-mix(in oklch, var(--color-warning) 80%, var(--color-base-content));
-        border: 1px solid color-mix(in oklch, var(--color-warning) 35%, transparent);
+        background: var(--app-soft-warning);
+        border-left-color: var(--color-warning);
     }
 
-    .badge-retired {
-        font-size: 0.7rem;
-        background: color-mix(in oklch, var(--color-warning) 18%, transparent);
-        color: color-mix(in oklch, var(--color-warning) 80%, var(--color-base-content));
-        border-radius: 4px;
-        padding: 2px 7px;
-    }
-
-    /* ── Lifecycle history section ────────────────────────────────────────── */
+    /* ── Lifecycle history section (timeline) ──────────────────────────────── */
     .lifecycle-events {
         list-style: none;
         margin: 0;
         padding: 0;
         display: flex;
         flex-direction: column;
-        gap: 6px;
     }
 
     .lifecycle-event {
+        position: relative;
         display: flex;
         align-items: flex-start;
         gap: 10px;
-        padding: 8px 10px;
-        background: var(--color-base-200);
-        border-radius: 6px;
-        font-size: 0.85rem;
+        padding: 0 0 14px;
+    }
+
+    .lifecycle-event:last-child {
+        padding-bottom: 0;
+    }
+
+    .lifecycle-event:not(:last-child)::after {
+        content: "";
+        position: absolute;
+        left: 10px;
+        top: 22px;
+        bottom: 0;
+        width: 1px;
+        background: var(--color-base-300);
     }
 
     .event-icon {
-        flex-shrink: 0;
-        font-size: 1rem;
-        line-height: 1.4;
+        position: relative;
+        z-index: 1;
+        flex: none;
+        width: 22px;
+        height: 22px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--color-base-300);
+        border-radius: 9999px;
+        background: var(--color-base-200);
+        color: var(--app-muted);
+        font-size: 0.6875rem;
+        line-height: 1;
     }
 
-    .event-icon-archived { color: color-mix(in oklch, var(--color-base-content) 50%, transparent); }
-    .event-icon-unarchived { color: var(--color-success); }
-    .event-icon-retired { color: var(--color-warning); }
+    .event-icon-archived {
+        color: var(--app-muted);
+    }
+
+    .event-icon-unarchived,
+    .event-icon-retired {
+        color: var(--color-base-content);
+    }
 
     .event-body {
         display: flex;
         align-items: baseline;
         flex-wrap: wrap;
         gap: 4px 8px;
+        min-width: 0;
+        padding-top: 2px;
+        font-size: 0.8125rem;
         color: var(--color-base-content);
     }
 
@@ -1327,65 +1379,99 @@ on:click={() => onEdit(product)}
     }
 
     .event-arrow {
-        color: color-mix(in oklch, var(--color-base-content) 50%, transparent);
+        color: var(--app-muted);
+    }
+
+    .event-to {
+        font-weight: 500;
     }
 
     .event-reason {
         font-style: italic;
-        color: color-mix(in oklch, var(--color-base-content) 70%, transparent);
+        color: var(--app-muted);
     }
 
     .event-actor {
-        font-size: 0.8rem;
-        color: color-mix(in oklch, var(--color-base-content) 55%, transparent);
+        font-size: 0.75rem;
+        color: var(--app-muted);
     }
 
     .event-date {
-        font-size: 0.8rem;
-        color: color-mix(in oklch, var(--color-base-content) 50%, transparent);
         margin-left: auto;
+        font-size: 0.75rem;
+        color: var(--app-muted);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
     }
 
     /* ── Retire two-step modal ───────────────────────────────────────────── */
+    .dialog-header {
+        margin-bottom: 8px;
+    }
+
+    .dialog-header h3 {
+        margin: 0;
+        font-size: 1.0625rem;
+        line-height: 1.3;
+        font-weight: 700;
+        color: var(--color-base-content);
+    }
+
     .dialog-body-text {
         margin: 0 0 10px;
-        font-size: 0.9rem;
+        font-size: 0.8125rem;
+        line-height: 1.55;
         color: var(--color-base-content);
     }
 
     .dialog-warning {
-        color: var(--color-warning);
+        padding: 8px 10px;
+        border-left: 3px solid var(--color-warning);
+        border-radius: var(--radius-field);
+        background: var(--app-soft-warning);
         font-weight: 600;
     }
 
     .retire-reason-form {
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: 12px;
     }
 
     .retire-reason-label {
         display: flex;
         flex-direction: column;
         gap: 4px;
-        font-size: 0.85rem;
+        font-size: 0.8125rem;
+        font-weight: 600;
         color: var(--color-base-content);
     }
 
     .retire-reason-label textarea {
+        width: 100%;
         padding: 8px 10px;
-        border: 1px solid var(--color-base-300);
-        border-radius: 6px;
-        font-family: inherit;
-        font-size: 0.9rem;
-        resize: vertical;
+        border: 1px solid var(--app-field-line);
+        border-radius: var(--radius-field);
         background: var(--color-base-100);
         color: var(--color-base-content);
+        font-family: inherit;
+        font-size: 0.875rem;
+        line-height: 1.45;
+        resize: vertical;
+        transition:
+            border-color var(--duration-fast) var(--ease-out-soft),
+            box-shadow var(--duration-fast) var(--ease-out-soft);
     }
 
-    .retire-reason-label textarea:focus {
-        outline: 2px solid var(--color-primary);
+    .retire-reason-label textarea::placeholder {
+        color: var(--app-muted-65);
+        opacity: 1;
+    }
+
+    .retire-reason-label textarea:focus-visible {
+        outline: none;
         border-color: var(--color-primary);
+        box-shadow: var(--app-shadow-focus);
     }
 
     .retire-final-check {
@@ -1397,7 +1483,34 @@ on:click={() => onEdit(product)}
         align-items: center;
         gap: 8px;
         cursor: pointer;
-        font-size: 0.88rem;
+        font-size: 0.875rem;
+        line-height: 1.4;
         color: var(--color-base-content);
+    }
+
+    .modal-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 4px;
+    }
+
+    @media (max-width: 760px) {
+        .grid-2 {
+            grid-template-columns: 1fr;
+        }
+
+        .detail-header {
+            padding: 16px;
+        }
+
+        .section-body {
+            padding: 14px;
+        }
+
+        .lot-item {
+            flex-wrap: wrap;
+        }
     }
 </style>

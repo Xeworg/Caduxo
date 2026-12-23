@@ -7,11 +7,23 @@
 //!
 //! Mapping modal, import commit, and conflict strategies are deferred to Slice 10b.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 // ============================================================
 // Column mapping
 // ============================================================
+
+/// Deserializes a present mapping column as `Some(index)` or explicit `null`
+/// as `Some(None)`. An omitted key bypasses this function and defaults to the
+/// outer `None`, preserving legacy partial-mapping auto-detection.
+fn deserialize_explicit_column<'de, D>(
+    deserializer: D,
+) -> Result<Option<Option<usize>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Option::<usize>::deserialize(deserializer).map(Some)
+}
 
 /// Optional column mapping override. When `None`, the backend detects the
 /// mapping from the CSV header row using canonical aliases.
@@ -23,6 +35,12 @@ pub struct CsvColumnMapping {
     pub description: Option<usize>,
     /// Column index (0-based) of the barcode/UPC column. Optional.
     pub barcode: Option<usize>,
+    /// Column index (0-based) of the escaped semicolon-separated additional
+    /// barcode column. Outer `None` (key omitted) auto-detects; `Some(None)`
+    /// (explicit `null`, UI "Not mapped") disables auto-detection; `Some(Some(i))`
+    /// selects column `i`. Serializes as a number or `null` for the UI.
+    #[serde(default, deserialize_with = "deserialize_explicit_column")]
+    pub additional_barcodes: Option<Option<usize>>,
     /// Column index (0-based) of the category name column. Optional.
     pub category: Option<usize>,
     /// Column index (0-based) of the default unit column. Optional.
@@ -57,6 +75,22 @@ pub enum CsvPreviewRowStatus {
     /// internal id so the UI can show a link / resolve strategy later.
     DuplicateSku {
         existing_product_id: String,
+        existing_sku: String,
+    },
+    /// Compatible repeated-SKU group row that will attach its barcode to a
+    /// product. `existing_product_id` is `Some` when attaching to an existing
+    /// active product and `None` when the product is created by another row of
+    /// the same group in this import.
+    AttachBarcode {
+        existing_product_id: Option<String>,
+        existing_sku: String,
+    },
+    /// Compatible repeated-SKU group row whose barcode is already attached to
+    /// the target product (existing active product or an earlier row of the
+    /// same new-product group). Non-blocking and idempotent: confirming makes
+    /// no change for this row (`reason_code = barcode_already_attached`).
+    BarcodeAlreadyAttached {
+        existing_product_id: Option<String>,
         existing_sku: String,
     },
     /// Barcode already exists in the database.
@@ -118,8 +152,12 @@ pub struct CsvPreviewRow {
     pub sku: Option<String>,
     /// Parsed description.
     pub description: Option<String>,
-    /// Parsed barcode (single value; multi-barcode rows not supported here).
+    /// Parsed primary barcode (literal value; never split on `;`).
     pub barcode: Option<String>,
+    /// Parsed (decoded) additional barcodes from the escaped
+    /// semicolon-separated cell, trimmed, deduplicated, and excluding any
+    /// value equal to `barcode`.
+    pub additional_barcodes: Vec<String>,
     /// Parsed category name (not resolved to a category id yet).
     pub category: Option<String>,
     /// Parsed default unit.
@@ -159,6 +197,13 @@ pub struct CsvPreviewResponse {
     pub released_barcode_count: usize,
     /// Rows that are missing a required field (SKU or description).
     pub missing_required_count: usize,
+    /// Distinct new products confirming will create (one per new SKU/group).
+    pub create_product_count: usize,
+    /// Compatible repeated-SKU rows whose barcodes confirming will attach.
+    pub attach_barcode_count: usize,
+    /// Compatible repeated-SKU rows whose barcodes are already attached and
+    /// will be skipped idempotently.
+    pub already_attached_count: usize,
     /// Detailed per-row classification.
     pub rows: Vec<CsvPreviewRow>,
 }
@@ -240,6 +285,10 @@ pub enum CsvImportRowOutcome {
     },
     /// Row was updated (product fields changed, barcodes added).
     Updated { product_id: String, sku: String },
+    /// Row attached its barcode to an existing active product or to a product
+    /// created by another row of the same compatible repeated-SKU group,
+    /// without editing product metadata or replacing the primary barcode.
+    Attached { product_id: String, sku: String },
     /// Row was skipped because it was invalid.
     ///
     /// `reason` keeps the existing English canonical text as a fallback;
@@ -276,6 +325,8 @@ pub struct CsvImportResult {
     pub skipped: usize,
     /// Rows updated.
     pub updated: usize,
+    /// Rows whose barcode was attached to an existing or newly-created product.
+    pub attached: usize,
     /// Rows that could not be committed (validation errors).
     pub invalid: usize,
     /// Detailed per-row outcomes (all rows, ordered by row_index).
