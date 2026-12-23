@@ -109,6 +109,7 @@ fn canonical_field_name(header: &str) -> Option<&'static str> {
         | "codigodebarras" | "codigodebarra" | "codigobarras" | "codbarras" | "coddebarras" => {
             Some("barcode")
         }
+        "additionalbarcodes" => Some("additional_barcodes"),
         "category" | "categoriename" | "categoryname" | "type" => Some("category"),
         "unit" | "defaultunit" | "uom" => Some("default_unit"),
         "alertdays"
@@ -136,6 +137,7 @@ fn detect_mapping(headers: &csv::StringRecord) -> CsvColumnMapping {
                 "sku" => mapping.sku = Some(idx),
                 "description" => mapping.description = Some(idx),
                 "barcode" => mapping.barcode = Some(idx),
+                "additional_barcodes" => mapping.additional_barcodes = Some(Some(idx)),
                 "category" => mapping.category = Some(idx),
                 "default_unit" => mapping.default_unit = Some(idx),
                 "default_alert_days_before" => mapping.default_alert_days_before = Some(idx),
@@ -164,12 +166,78 @@ fn resolve_mapping(
         sku: explicit.sku.or(detected.sku),
         description: explicit.description.or(detected.description),
         barcode: explicit.barcode.or(detected.barcode),
+        additional_barcodes: match explicit.additional_barcodes {
+            Some(value) => Some(value),
+            None => detected.additional_barcodes,
+        },
         category: explicit.category.or(detected.category),
         default_unit: explicit.default_unit.or(detected.default_unit),
         default_alert_days_before: explicit
             .default_alert_days_before
             .or(detected.default_alert_days_before),
         notes: explicit.notes.or(detected.notes),
+    }
+}
+
+/// Escapes one canonical additional barcode for the CSV list cell:
+/// literal `\` becomes `\\` and literal `;` becomes `\;` so the list
+/// separator is unambiguous.
+fn escape_additional_barcode(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '\\' => escaped.push_str("\\\\"),
+            ';' => escaped.push_str("\\;"),
+            _ => escaped.push(ch),
+        }
+    }
+    escaped
+}
+
+/// Parses the explicit `additional_barcodes` cell. Tokens are separated by
+/// unescaped `;`; `\;` decodes to a literal `;` and `\\` to a literal `\`.
+/// Unrecognized or trailing backslashes are preserved literally so normal
+/// unescaped external lists keep working. Tokens are trimmed, empties and
+/// duplicates removed, and any value matching the literal primary barcode
+/// omitted so no phantom/duplicate barcode rows are created. Leading zeros
+/// and other text are kept verbatim; the ordinary `barcode` column is never
+/// passed through this splitter.
+fn parse_additional_barcodes(raw: Option<&str>, primary: Option<&str>) -> Vec<String> {
+    let Some(raw) = raw else {
+        return Vec::new();
+    };
+    let mut values: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut chars = raw.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => match chars.next() {
+                Some('\\') => current.push('\\'),
+                Some(';') => current.push(';'),
+                Some(other) => {
+                    current.push('\\');
+                    current.push(other);
+                }
+                None => current.push('\\'),
+            },
+            ';' => {
+                push_additional_barcode_value(&mut values, &current, primary);
+                current.clear();
+            }
+            _ => current.push(ch),
+        }
+    }
+    push_additional_barcode_value(&mut values, &current, primary);
+    values
+}
+
+fn push_additional_barcode_value(values: &mut Vec<String>, raw_token: &str, primary: Option<&str>) {
+    let token = raw_token.trim();
+    if token.is_empty() || primary == Some(token) {
+        return;
+    }
+    if !values.iter().any(|existing| existing.as_str() == token) {
+        values.push(token.to_string());
     }
 }
 
@@ -249,6 +317,10 @@ pub async fn preview_product_csv(
             .and_then(|i| record.get(i))
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let additional_barcodes = parse_additional_barcodes(
+            mapping.additional_barcodes.flatten().and_then(|i| record.get(i)),
+            barcode.as_deref(),
+        );
         let category = mapping
             .category
             .and_then(|i| record.get(i))
@@ -283,6 +355,7 @@ pub async fn preview_product_csv(
                 &sku,
                 &description,
                 &barcode,
+                &additional_barcodes,
                 &default_unit,
                 default_alert_days_before,
             )
@@ -324,6 +397,7 @@ pub async fn preview_product_csv(
             sku,
             description,
             barcode,
+            additional_barcodes,
             category,
             default_unit,
             default_alert_days_before,
@@ -442,6 +516,7 @@ async fn classify_row(
     sku: &Option<String>,
     description: &Option<String>,
     barcode: &Option<String>,
+    additional_barcodes: &[String],
     default_unit: &Option<String>,
     default_alert_days_before: Option<i32>,
 ) -> (
@@ -503,6 +578,20 @@ async fn classify_row(
         );
     }
     if let Some(b) = barcode.as_deref() {
+        if let Err(msg) = validate_barcode(b) {
+            return (
+                CsvPreviewRowStatus::Invalid {
+                    reason: msg.clone(),
+                    reason_code: Some(REASON_CODE_GENERIC_VALIDATION.to_string()),
+                },
+                Some(sku),
+                barcode.clone(),
+                None,
+                Some(msg),
+            );
+        }
+    }
+    for b in additional_barcodes {
         if let Err(msg) = validate_barcode(b) {
             return (
                 CsvPreviewRowStatus::Invalid {
@@ -595,24 +684,20 @@ async fn classify_row(
         }
     }
 
-    // 4. Barcode uniqueness check (only when a barcode is present).
+    // 4. Barcode uniqueness check across the primary value and explicit
+    // additional list. Active/archived conflicts win over retired notices;
+    // primary is checked first so the existing single-code outcome is exact.
+    let mut released_barcode: Option<(String, String)> = None;
+    let mut barcodes_to_check: Vec<&str> = Vec::new();
     if let Some(b) = barcode.as_deref() {
+        barcodes_to_check.push(b);
+    }
+    barcodes_to_check.extend(additional_barcodes.iter().map(String::as_str));
+    for b in barcodes_to_check {
         match crate::db::repositories::products::find_by_barcode_exact_including_retired(pool, b)
             .await
         {
             Ok(Some(existing)) => {
-                // `find_by_barcode_exact` does not project the `lifecycle`
-                // column (it is shared with other read paths), so the
-                // three-state classifier uses the dedicated lifecycle helper
-                // for the barcode owner. The metadata still comes from
-                // `find_by_barcode_exact` so `existing_product_id` and
-                // `existing_barcode` carry the original (possibly retired)
-                // row's identity — important for the "previously associated
-                // with product X" tooltip on `ReleasedBarcode`.
-                //
-                // `classify_row` returns a tuple (not a `Result`), so the
-                // helper's error path is surfaced as an `Invalid` row
-                // rather than via `?`.
                 let owner_lifecycle = match lookup_barcode_owner_lifecycle(pool, b).await {
                     Ok(lc) => lc,
                     Err(e) => {
@@ -630,24 +715,19 @@ async fn classify_row(
                         );
                     }
                 };
+                let existing_barcode = existing
+                    .primary_barcode
+                    .unwrap_or_else(|| b.to_string());
                 if owner_lifecycle == Some(ProductLifecycle::Retired) {
-                    return (
-                        CsvPreviewRowStatus::ReleasedBarcode {
-                            existing_product_id: existing.id,
-                            existing_barcode: existing
-                                .primary_barcode
-                                .unwrap_or_else(|| b.to_string()),
-                        },
-                        Some(sku),
-                        barcode.clone(),
-                        None,
-                        None,
-                    );
+                    if released_barcode.is_none() {
+                        released_barcode = Some((existing.id, existing_barcode));
+                    }
+                    continue;
                 }
                 return (
                     CsvPreviewRowStatus::DuplicateBarcode {
                         existing_product_id: existing.id,
-                        existing_barcode: existing.primary_barcode.unwrap_or_else(|| b.to_string()),
+                        existing_barcode,
                     },
                     Some(sku),
                     barcode.clone(),
@@ -669,6 +749,18 @@ async fn classify_row(
                 );
             }
         }
+    }
+    if let Some((existing_product_id, existing_barcode)) = released_barcode {
+        return (
+            CsvPreviewRowStatus::ReleasedBarcode {
+                existing_product_id,
+                existing_barcode,
+            },
+            Some(sku),
+            barcode.clone(),
+            None,
+            None,
+        );
     }
 
     // 5. Unit catalog check — non-blocking warn for unknown units.
@@ -729,7 +821,8 @@ const PRODUCTS_HEADERS: &[&str] = &[
 ];
 
 /// Writes the canonical products CSV to `path`. Each product appears once with
-/// its primary barcode plus a semicolon-separated list of additional barcodes.
+/// its primary barcode plus a backslash-escaped, semicolon-separated list of
+/// additional barcodes (`\` -> `\\`, `;` -> `\;`).
 pub async fn export_products_csv(pool: &DbPool, path: &Path) -> Result<CsvExportResult, AppError> {
     use crate::db::repositories::products as products_repo;
 
@@ -767,7 +860,11 @@ pub async fn export_products_csv(pool: &DbPool, path: &Path) -> Result<CsvExport
             .filter(|b| !b.is_primary)
             .map(|b| b.barcode.clone())
             .collect();
-        let additional_barcodes_joined = additional_barcodes.join(";");
+        let additional_barcodes_joined = additional_barcodes
+            .iter()
+            .map(|barcode| escape_additional_barcode(barcode))
+            .collect::<Vec<String>>()
+            .join(";");
 
         let category_name = product
             .category_ids
@@ -994,6 +1091,10 @@ pub async fn import_product_csv(
             .and_then(|i| record.get(i))
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let additional_barcodes = parse_additional_barcodes(
+            mapping.additional_barcodes.flatten().and_then(|i| record.get(i)),
+            barcode.as_deref(),
+        );
         let category_name = mapping
             .category
             .and_then(|i| record.get(i))
@@ -1028,6 +1129,7 @@ pub async fn import_product_csv(
             &sku,
             &description,
             barcode.as_deref(),
+            &additional_barcodes,
             category_id.as_deref(),
             default_unit.as_deref(),
             default_alert_days_before,
@@ -1069,6 +1171,7 @@ async fn import_row(
     sku: &Option<String>,
     description: &Option<String>,
     barcode: Option<&str>,
+    additional_barcodes: &[String],
     category_name: Option<&str>,
     default_unit: Option<&str>,
     default_alert_days_before: Option<i32>,
@@ -1077,7 +1180,7 @@ async fn import_row(
 ) -> Result<CsvImportRowOutcome, AppError> {
     use crate::db::repositories::products as products_repo;
     use crate::domain::validation::{validate_barcode, validate_description, validate_sku};
-    use crate::dto::products::{ProductBarcodeCreate, ProductCreate, ProductUpdate};
+    use crate::dto::products::{ProductCreate, ProductUpdate};
 
     // 1. Required field validation.
     let sku = match sku {
@@ -1113,6 +1216,14 @@ async fn import_row(
         });
     }
     if let Some(b) = barcode {
+        if let Err(msg) = validate_barcode(b) {
+            return Ok(CsvImportRowOutcome::Invalid {
+                reason: msg,
+                reason_code: Some(REASON_CODE_GENERIC_VALIDATION.to_string()),
+            });
+        }
+    }
+    for b in additional_barcodes {
         if let Err(msg) = validate_barcode(b) {
             return Ok(CsvImportRowOutcome::Invalid {
                 reason: msg,
@@ -1166,24 +1277,18 @@ async fn import_row(
             };
             products_repo::update_product(pool, &update_input, None, None).await?;
 
-            // Try to add barcode; silently skip UNIQUE violations.
+            // Attach the primary (existing one-code behavior: non-primary) and
+            // every explicit additional barcode; UNIQUE conflicts are skipped
+            // per code without touching the other owner.
+            let mut barcodes_to_attach: Vec<(String, bool)> = Vec::new();
             if let Some(b) = barcode {
-                let barcode_create = ProductBarcodeCreate {
-                    product_id: existing.0.clone(),
-                    barcode: b.to_string(),
-                    barcode_type: None,
-                    is_primary: false,
-                };
-                if let Err(sqlx_err) = products_repo::insert_barcode(pool, &barcode_create).await {
-                    if let sqlx::Error::Database(ref db_err) = sqlx_err {
-                        if !db_err.is_unique_violation() {
-                            return Err(AppError::from(sqlx_err));
-                        }
-                    } else {
-                        return Err(AppError::from(sqlx_err));
-                    }
-                }
+                barcodes_to_attach.push((b.to_string(), false));
             }
+            for b in additional_barcodes {
+                barcodes_to_attach.push((b.clone(), false));
+            }
+            products_repo::insert_barcodes_for_product(pool, &existing.0, &barcodes_to_attach)
+                .await?;
 
             Ok(CsvImportRowOutcome::Updated {
                 product_id: existing.0,
@@ -1212,7 +1317,12 @@ async fn import_row(
             // the retired-vs-active/archived distinction uses the dedicated
             // `lookup_barcode_owner_lifecycle` helper. Same join, focused
             // SELECT that pulls only the lifecycle column.
+            let mut barcodes_to_check: Vec<&str> = Vec::new();
             if let Some(b) = barcode {
+                barcodes_to_check.push(b);
+            }
+            barcodes_to_check.extend(additional_barcodes.iter().map(String::as_str));
+            for b in barcodes_to_check {
                 let owner_lifecycle = lookup_barcode_owner_lifecycle(pool, b).await?;
                 if owner_lifecycle.is_some() && owner_lifecycle != Some(ProductLifecycle::Retired) {
                     let (reason, code) = match strategy {
@@ -1249,7 +1359,21 @@ async fn import_row(
                 default_alert_days_before: resolved_alert_days,
                 notes: notes.map(String::from),
             };
-            let product = match products_repo::insert_product(pool, &create_input, None, None).await
+            let mut barcode_set: Vec<(String, bool)> = Vec::new();
+            if let Some(b) = barcode {
+                barcode_set.push((b.to_string(), true));
+            }
+            for b in additional_barcodes {
+                barcode_set.push((b.clone(), false));
+            }
+            let product = match products_repo::insert_product_with_barcodes(
+                pool,
+                &create_input,
+                None,
+                None,
+                &barcode_set,
+            )
+            .await
             {
                 Ok(p) => p,
                 Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
@@ -1257,25 +1381,6 @@ async fn import_row(
                 }
                 Err(sqlx_err) => return Err(AppError::from(sqlx_err)),
             };
-
-            // Attach the barcode if present; silently skip UNIQUE violations.
-            if let Some(b) = barcode {
-                let barcode_create = ProductBarcodeCreate {
-                    product_id: product.id.clone(),
-                    barcode: b.to_string(),
-                    barcode_type: None,
-                    is_primary: true,
-                };
-                if let Err(sqlx_err) = products_repo::insert_barcode(pool, &barcode_create).await {
-                    if let sqlx::Error::Database(ref db_err) = sqlx_err {
-                        if !db_err.is_unique_violation() {
-                            return Err(AppError::from(sqlx_err));
-                        }
-                    } else {
-                        return Err(AppError::from(sqlx_err));
-                    }
-                }
-            }
 
             Ok(CsvImportRowOutcome::Created {
                 product_id: product.id,
@@ -1437,6 +1542,7 @@ mod tests {
             sku: None,
             description: Some(1),
             barcode: None,
+            additional_barcodes: None,
             category: None,
             default_unit: None,
             default_alert_days_before: None,
@@ -3293,6 +3399,998 @@ mod tests {
             }
             other => panic!("expected Skipped for second row, got {other:?}"),
         }
+        Ok(())
+    }
+
+    // ------------------------------------------------------------
+    // Multi-barcode CSV round trip and explicit additional_barcodes
+    // ------------------------------------------------------------
+
+    /// Synthetic RED: export -> preview -> import into an isolated DB must
+    /// preserve the primary barcode plus every semicolon-separated secondary
+    /// barcode (including leading zeros), visible in preview and scanner
+    /// readback.
+    #[tokio::test]
+    async fn csv_round_trip_preserves_primary_and_additional_barcodes(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let source_pool = fresh_test_pool().await?;
+        let source = products_service::create_product(
+            &source_pool,
+            ProductCreate {
+                sku: "RT-MULTI".into(),
+                description: "Round trip product".into(),
+                category_ids: None,
+                default_unit: None,
+                default_unit_id: None,
+                default_alert_days_before: 30,
+                notes: None,
+            },
+        )
+        .await?;
+        for (barcode, is_primary) in [
+            ("7501111111111", true),
+            ("0002222222222", false),
+            ("7503333333333", false),
+        ] {
+            products_service::add_barcode(
+                &source_pool,
+                ProductBarcodeCreate {
+                    product_id: source.id.clone(),
+                    barcode: barcode.into(),
+                    barcode_type: None,
+                    is_primary,
+                },
+            )
+            .await?;
+        }
+
+        let dir = tempdir()?;
+        let out_path = dir.path().join("products.csv");
+        let exported = export_products_csv(&source_pool, &out_path).await?;
+        assert_eq!(exported.rows_written, 1);
+        let content = std::fs::read_to_string(&out_path)?;
+        assert!(content.contains("primary_barcode,additional_barcodes"));
+
+        let target_pool = fresh_test_pool().await?;
+        let preview = preview_product_csv(
+            &target_pool,
+            CsvPreviewInput {
+                content: content.clone(),
+                mapping: None,
+            },
+        )
+        .await?;
+
+        let mapping_json = serde_json::to_value(&preview.mapping_used)?;
+        assert_eq!(
+            mapping_json["additional_barcodes"],
+            serde_json::json!(6),
+            "exported additional_barcodes header must be auto-detected"
+        );
+        assert_eq!(preview.valid_rows, 1);
+        assert_eq!(preview.rows[0].barcode.as_deref(), Some("7501111111111"));
+        let row_json = serde_json::to_value(&preview.rows[0])?;
+        assert_eq!(
+            row_json["additional_barcodes"],
+            serde_json::json!(["0002222222222", "7503333333333"]),
+            "preview must expose the secondary barcode list"
+        );
+
+        let imported = import_product_csv(
+            &target_pool,
+            CsvImportInput {
+                content: content.clone(),
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(imported.created, 1);
+        assert_eq!(imported.skipped, 0);
+        assert_eq!(imported.invalid, 0);
+        let product_id = match &imported.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, sku } => {
+                assert_eq!(sku, "RT-MULTI");
+                product_id.clone()
+            }
+            other => panic!("expected Created, got {other:?}"),
+        };
+
+        let barcodes = products_service::list_barcodes(&target_pool, product_id).await?;
+        assert_eq!(
+            barcodes.len(),
+            3,
+            "primary plus two additional barcodes must be attached"
+        );
+        for (code, expected_primary) in [
+            ("7501111111111", true),
+            ("0002222222222", false),
+            ("7503333333333", false),
+        ] {
+            let matched = barcodes
+                .iter()
+                .find(|b| b.barcode == code)
+                .unwrap_or_else(|| panic!("missing barcode {code}"));
+            assert_eq!(matched.is_primary, expected_primary, "code {code}");
+            match products_service::find_product_by_scan(&target_pool, code).await? {
+                ScanSearchResult::Found { product, .. } => assert_eq!(product.sku, "RT-MULTI"),
+                other => panic!("scanner must find {code}, got {other:?}"),
+            }
+        }
+        assert!(
+            matches!(
+                products_service::find_product_by_scan(&target_pool, "2222222222").await?,
+                ScanSearchResult::NotFound { .. }
+            ),
+            "leading zeros must survive round trip exactly"
+        );
+        Ok(())
+    }
+
+    /// Explicit mapping (legacy single-column JSON omits the new field, new
+    /// mapping adds `additional_barcodes`) must read arbitrary column names.
+    #[tokio::test]
+    async fn csv_explicit_additional_mapping_and_legacy_single_mapping(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let pool = fresh_test_pool().await?;
+        let mapping: CsvColumnMapping = serde_json::from_value(serde_json::json!({
+            "sku": 0,
+            "description": 1,
+            "barcode": 2,
+            "additional_barcodes": 3
+        }))?;
+        let mapping_json = serde_json::to_value(&mapping)?;
+        assert_eq!(mapping_json["additional_barcodes"], serde_json::json!(3));
+
+        let content = "ColA,ColB,ColC,ColD\n\
+                       MAP-MULTI,Mapped product,7504444444444,0005555555555;7506666666666\n";
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: Some(mapping.clone()),
+            },
+        )
+        .await?;
+        assert_eq!(preview.valid_rows, 1);
+        let row_json = serde_json::to_value(&preview.rows[0])?;
+        assert_eq!(
+            row_json["additional_barcodes"],
+            serde_json::json!(["0005555555555", "7506666666666"])
+        );
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping,
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(imported.created, 1);
+        let product_id = match &imported.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, .. } => product_id.clone(),
+            other => panic!("expected Created, got {other:?}"),
+        };
+        assert_eq!(
+            products_service::list_barcodes(&pool, product_id).await?.len(),
+            3
+        );
+
+        // Old mapping JSON without `additional_barcodes` keeps single-code behavior.
+        let old_pool = fresh_test_pool().await?;
+        let old_mapping: CsvColumnMapping = serde_json::from_value(serde_json::json!({
+            "sku": 0,
+            "description": 1,
+            "barcode": 2
+        }))?;
+        let old_content = "OldA,OldB,OldC\nOLD-MAP,Old single mapping,7501515151515\n";
+        let old_preview = preview_product_csv(
+            &old_pool,
+            CsvPreviewInput {
+                content: old_content.to_string(),
+                mapping: Some(old_mapping.clone()),
+            },
+        )
+        .await?;
+        assert_eq!(old_preview.valid_rows, 1);
+        assert_eq!(
+            old_preview.rows[0].barcode.as_deref(),
+            Some("7501515151515")
+        );
+        let old_import = import_product_csv(
+            &old_pool,
+            CsvImportInput {
+                content: old_content.to_string(),
+                mapping: old_mapping,
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(old_import.created, 1);
+        let old_product_id = match &old_import.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, .. } => product_id.clone(),
+            other => panic!("expected Created, got {other:?}"),
+        };
+        let old_barcodes = products_service::list_barcodes(&old_pool, old_product_id).await?;
+        assert_eq!(old_barcodes.len(), 1);
+        assert_eq!(old_barcodes[0].barcode, "7501515151515");
+        Ok(())
+    }
+
+    /// Empty tokens, duplicate tokens, and a secondary repeating the primary
+    /// must not create phantom/duplicate barcode rows.
+    #[tokio::test]
+    async fn csv_additional_blank_and_duplicate_tokens_are_dropped(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let pool = fresh_test_pool().await?;
+        let content = "sku,description,primary_barcode,additional_barcodes\n\
+                       DBL-1,Blank and duplicate tokens,7500000000001, ; 0000000000002 ;; 0000000000002 ; 7500000000001 ; 7500000000003 ; \n";
+
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(preview.valid_rows, 1);
+        let row_json = serde_json::to_value(&preview.rows[0])?;
+        assert_eq!(
+            row_json["additional_barcodes"],
+            serde_json::json!(["0000000000002", "7500000000003"])
+        );
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used,
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(imported.created, 1);
+        let product_id = match &imported.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, .. } => product_id.clone(),
+            other => panic!("expected Created, got {other:?}"),
+        };
+        let barcodes = products_service::list_barcodes(&pool, product_id).await?;
+        assert_eq!(barcodes.len(), 3, "no empty or duplicate barcode rows");
+        assert!(barcodes.iter().all(|b| !b.barcode.is_empty()));
+        assert!(barcodes.iter().any(|b| b.barcode == "0000000000002"));
+        Ok(())
+    }
+
+    /// A secondary barcode owned by another non-retired product blocks the
+    /// whole new row under the existing strategy outcomes without touching the
+    /// owner or creating a partial product/counters.
+    #[tokio::test]
+    async fn csv_additional_active_conflict_blocks_row_without_partial_state(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        for strategy in [
+            ConflictStrategy::Skip,
+            ConflictStrategy::Update,
+            ConflictStrategy::Review,
+        ] {
+            let pool = fresh_test_pool().await?;
+            let owner = products_service::create_product(
+                &pool,
+                ProductCreate {
+                    sku: "CONF-OWNER".into(),
+                    description: "Barcode owner".into(),
+                    category_ids: None,
+                    default_unit: None,
+                    default_unit_id: None,
+                    default_alert_days_before: 30,
+                    notes: None,
+                },
+            )
+            .await?;
+            products_service::add_barcode(
+                &pool,
+                ProductBarcodeCreate {
+                    product_id: owner.id.clone(),
+                    barcode: "7509999999999".into(),
+                    barcode_type: None,
+                    is_primary: true,
+                },
+            )
+            .await?;
+
+            let content = "sku,description,primary_barcode,additional_barcodes\n\
+                           CONF-NEW,Conflicting row,7508888888888,7509999999999;7507777777777\n";
+            let preview = preview_product_csv(
+                &pool,
+                CsvPreviewInput {
+                    content: content.to_string(),
+                    mapping: None,
+                },
+            )
+            .await?;
+            assert_eq!(preview.valid_rows, 0, "strategy {strategy:?}");
+            assert_eq!(preview.duplicate_barcode_count, 1, "strategy {strategy:?}");
+            match &preview.rows[0].status {
+                CsvPreviewRowStatus::DuplicateBarcode {
+                    existing_barcode,
+                    existing_product_id,
+                } => {
+                    assert_eq!(existing_barcode, "7509999999999");
+                    assert_eq!(existing_product_id.as_str(), owner.id.as_str());
+                }
+                other => panic!("expected DuplicateBarcode, got {other:?}"),
+            }
+
+            let imported = import_product_csv(
+                &pool,
+                CsvImportInput {
+                    content: content.to_string(),
+                    mapping: preview.mapping_used,
+                    strategy,
+                },
+            )
+            .await?;
+            assert_eq!(imported.created, 0, "strategy {strategy:?}");
+            assert_eq!(imported.updated, 0, "strategy {strategy:?}");
+            assert_eq!(imported.invalid, 0, "strategy {strategy:?}");
+            assert_eq!(imported.skipped, 1, "strategy {strategy:?}");
+            let expected_code = match strategy {
+                ConflictStrategy::Review => REASON_CODE_BARCODE_CONFLICT_MANUAL,
+                _ => REASON_CODE_BARCODE_BELONGS_TO_OTHER_PRODUCT,
+            };
+            match &imported.rows[0].outcome {
+                CsvImportRowOutcome::Skipped { reason_code, .. } => {
+                    assert_eq!(reason_code.as_deref(), Some(expected_code));
+                }
+                other => panic!("expected Skipped for {strategy:?}, got {other:?}"),
+            }
+
+            assert!(
+                crate::db::repositories::products::find_by_sku_exact(&pool, "CONF-NEW")
+                    .await?
+                    .is_none(),
+                "blocked row must not create a partial product"
+            );
+            let owner_barcodes = products_service::list_barcodes(&pool, owner.id).await?;
+            assert_eq!(owner_barcodes.len(), 1);
+            assert_eq!(owner_barcodes[0].barcode, "7509999999999");
+            match products_service::find_product_by_scan(&pool, "7509999999999").await? {
+                ScanSearchResult::Found { product, .. } => assert_eq!(product.sku, "CONF-OWNER"),
+                other => panic!("owner barcode must remain, got {other:?}"),
+            }
+            assert!(matches!(
+                products_service::find_product_by_scan(&pool, "7507777777777").await?,
+                ScanSearchResult::NotFound { .. }
+            ));
+        }
+        Ok(())
+    }
+
+    /// Released secondary barcodes stay reusable/pass-through; preview shows
+    /// the advisory and import attaches all codes to the new product.
+    #[tokio::test]
+    async fn csv_additional_released_barcode_is_reused_and_attached(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let pool = fresh_test_pool().await?;
+        let retired_id = seed_retired_product(
+            &pool,
+            "RET-ADD",
+            "Retired additional owner",
+            Some("7501212121212"),
+            "Discontinued",
+        )
+        .await?;
+        let content = "sku,description,primary_barcode,additional_barcodes\n\
+                       NEW-REL,Released additional,7501313131313,7501212121212;0001414141414\n";
+
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(preview.valid_rows, 1);
+        assert_eq!(preview.released_barcode_count, 1);
+        match &preview.rows[0].status {
+            CsvPreviewRowStatus::ReleasedBarcode {
+                existing_barcode, ..
+            } => assert_eq!(existing_barcode, "7501212121212"),
+            other => panic!("expected ReleasedBarcode, got {other:?}"),
+        }
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used,
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(imported.created, 1);
+        assert_eq!(imported.skipped, 0);
+        let product_id = match &imported.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, .. } => product_id.clone(),
+            other => panic!("expected Created, got {other:?}"),
+        };
+        let barcodes = products_service::list_barcodes(&pool, product_id).await?;
+        assert_eq!(barcodes.len(), 3);
+        assert!(barcodes.iter().any(|b| b.barcode == "7501212121212" && !b.is_primary));
+        assert!(barcodes.iter().any(|b| b.barcode == "0001414141414" && !b.is_primary));
+        let retired = products_service::list_barcodes(&pool, retired_id).await?;
+        assert_eq!(retired.len(), 1);
+        assert_eq!(retired[0].barcode, "7501212121212");
+        Ok(())
+    }
+
+    /// Update on an existing SKU updates fields and adds the secondary set
+    /// without duplicating or replacing the existing primary designation.
+    #[tokio::test]
+    async fn csv_update_existing_attaches_additional_without_overwriting_primary(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let pool = fresh_test_pool().await?;
+        let existing = products_service::create_product(
+            &pool,
+            ProductCreate {
+                sku: "UPD-MULTI".into(),
+                description: "Old description".into(),
+                category_ids: None,
+                default_unit: None,
+                default_unit_id: None,
+                default_alert_days_before: 30,
+                notes: None,
+            },
+        )
+        .await?;
+        products_service::add_barcode(
+            &pool,
+            ProductBarcodeCreate {
+                product_id: existing.id.clone(),
+                barcode: "7500000000001".into(),
+                barcode_type: None,
+                is_primary: true,
+            },
+        )
+        .await?;
+        let content = "sku,description,primary_barcode,additional_barcodes\n\
+                       UPD-MULTI,Updated multi,7500000000001,0000000000003;7500000000004\n";
+
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        let row_json = serde_json::to_value(&preview.rows[0])?;
+        assert_eq!(
+            row_json["additional_barcodes"],
+            serde_json::json!(["0000000000003", "7500000000004"])
+        );
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used,
+                strategy: ConflictStrategy::Update,
+            },
+        )
+        .await?;
+        assert_eq!(imported.updated, 1);
+        assert_eq!(imported.created, 0);
+        let detail = products_service::get_product(&pool, existing.id).await?;
+        assert_eq!(detail.product.description, "Updated multi");
+        assert_eq!(detail.barcodes.len(), 3);
+        let primary: Vec<_> = detail.barcodes.iter().filter(|b| b.is_primary).collect();
+        assert_eq!(primary.len(), 1);
+        assert_eq!(primary[0].barcode, "7500000000001");
+        assert!(detail.barcodes.iter().any(|b| b.barcode == "0000000000003"));
+        assert!(detail.barcodes.iter().any(|b| b.barcode == "7500000000004"));
+        Ok(())
+    }
+
+    /// Invalid secondary token rejects the row before any product/barcode write.
+    #[tokio::test]
+    async fn csv_invalid_additional_barcode_rejects_without_partial_state(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let pool = fresh_test_pool().await?;
+        let too_long = "x".repeat(65);
+        let content = format!(
+            "sku,description,primary_barcode,additional_barcodes\n\
+             BAD-ADD,Bad additional,7500000000001,{too_long}\n"
+        );
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.clone(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(preview.valid_rows, 0);
+        assert_eq!(preview.invalid_rows, 1);
+        assert!(matches!(preview.rows[0].status, CsvPreviewRowStatus::Invalid { .. }));
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content,
+                mapping: preview.mapping_used,
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(imported.created, 0);
+        assert_eq!(imported.invalid, 1);
+        assert!(
+            crate::db::repositories::products::find_by_sku_exact(&pool, "BAD-ADD")
+                .await?
+                .is_none()
+        );
+        assert!(
+            crate::db::repositories::products::find_by_barcode_exact(&pool, "7500000000001")
+                .await?
+                .is_none()
+        );
+        Ok(())
+    }
+
+    /// PRESERVE: a semicolon in the ordinary single `barcode` column is a
+    /// literal valid barcode and must never be split into extra codes.
+    #[tokio::test]
+    async fn csv_literal_semicolon_primary_barcode_is_not_split(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let pool = fresh_test_pool().await?;
+        let content = "sku,description,barcode\n\
+                       SEMI-1,Literal semicolon,ABC;DEF123\n";
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(preview.valid_rows, 1);
+        assert_eq!(preview.rows[0].barcode.as_deref(), Some("ABC;DEF123"));
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used,
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(imported.created, 1);
+        let product_id = match &imported.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, .. } => product_id.clone(),
+            other => panic!("expected Created, got {other:?}"),
+        };
+        let barcodes = products_service::list_barcodes(&pool, product_id).await?;
+        assert_eq!(barcodes.len(), 1);
+        assert_eq!(barcodes[0].barcode, "ABC;DEF123");
+        assert!(matches!(
+            products_service::find_product_by_scan(&pool, "ABC;DEF123").await?,
+            ScanSearchResult::Found { .. }
+        ));
+        for split in ["ABC", "DEF123"] {
+            assert!(matches!(
+                products_service::find_product_by_scan(&pool, split).await?,
+                ScanSearchResult::NotFound { .. }
+            ));
+        }
+        Ok(())
+    }
+
+    /// PRESERVE/UPDATE: updating an existing SKU skips a conflicting secondary
+    /// owned by another product (without reassigning it) and still attaches the
+    /// remaining free barcodes from the same set.
+    #[tokio::test]
+    async fn csv_update_skips_conflicting_additional_and_preserves_owner(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let pool = fresh_test_pool().await?;
+        let target = products_service::create_product(
+            &pool,
+            ProductCreate {
+                sku: "UPD-CONFLICT".into(),
+                description: "Before update".into(),
+                category_ids: None,
+                default_unit: None,
+                default_unit_id: None,
+                default_alert_days_before: 30,
+                notes: None,
+            },
+        )
+        .await?;
+        let owner = products_service::create_product(
+            &pool,
+            ProductCreate {
+                sku: "OWNER-CONF".into(),
+                description: "Barcode owner".into(),
+                category_ids: None,
+                default_unit: None,
+                default_unit_id: None,
+                default_alert_days_before: 30,
+                notes: None,
+            },
+        )
+        .await?;
+        products_service::add_barcode(
+            &pool,
+            ProductBarcodeCreate {
+                product_id: owner.id.clone(),
+                barcode: "7502222222222".into(),
+                barcode_type: None,
+                is_primary: true,
+            },
+        )
+        .await?;
+
+        let content = "sku,description,primary_barcode,additional_barcodes\n\
+                       UPD-CONFLICT,Updated conflict,7500000000009,7502222222222;0003333333333\n";
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used,
+                strategy: ConflictStrategy::Update,
+            },
+        )
+        .await?;
+        assert_eq!(imported.updated, 1);
+        assert_eq!(imported.created, 0);
+        assert_eq!(imported.skipped, 0);
+        assert_eq!(imported.invalid, 0);
+
+        let detail = products_service::get_product(&pool, target.id).await?;
+        assert_eq!(detail.product.description, "Updated conflict");
+        let codes: Vec<&str> = detail.barcodes.iter().map(|b| b.barcode.as_str()).collect();
+        assert!(codes.contains(&"7500000000009"));
+        assert!(codes.contains(&"0003333333333"));
+        assert!(!codes.contains(&"7502222222222"));
+
+        let owner_barcodes = products_service::list_barcodes(&pool, owner.id).await?;
+        assert_eq!(owner_barcodes.len(), 1);
+        assert_eq!(owner_barcodes[0].barcode, "7502222222222");
+        match products_service::find_product_by_scan(&pool, "7502222222222").await? {
+            ScanSearchResult::Found { product, .. } => assert_eq!(product.sku, "OWNER-CONF"),
+            other => panic!("owner barcode must remain, got {other:?}"),
+        }
+        match products_service::find_product_by_scan(&pool, "0003333333333").await? {
+            ScanSearchResult::Found { product, .. } => assert_eq!(product.sku, "UPD-CONFLICT"),
+            other => panic!("free leading-zero code must attach, got {other:?}"),
+        }
+        Ok(())
+    }
+
+    /// F1 regression: explicit `additional_barcodes: null` is a real opt-out
+    /// ("Not mapped") while a missing key still auto-detects the canonical
+    /// header. `mapping_used` stays number|null and round-trips safely.
+    #[tokio::test]
+    async fn csv_explicit_null_additional_mapping_opts_out_while_missing_autodetects(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let content = "sku,description,primary_barcode,additional_barcodes\n\
+                       NULL-MAP,Explicitly unmapped,7501234567890,0001111222333;7509999888777\n";
+        let explicit_null: CsvColumnMapping = serde_json::from_value(serde_json::json!({
+            "sku": 0,
+            "description": 1,
+            "barcode": 2,
+            "additional_barcodes": null
+        }))?;
+
+        let pool = fresh_test_pool().await?;
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: Some(explicit_null.clone()),
+            },
+        )
+        .await?;
+        assert_eq!(preview.valid_rows, 1);
+        assert_eq!(
+            serde_json::to_value(&preview.rows[0])?["additional_barcodes"],
+            serde_json::json!([]),
+            "explicit null additional_barcodes mapping must not auto-detect"
+        );
+        let used_json = serde_json::to_value(&preview.mapping_used)?;
+        assert_eq!(used_json["additional_barcodes"], serde_json::Value::Null);
+        let used_roundtrip: CsvColumnMapping = serde_json::from_value(used_json)?;
+        let preview_roundtrip = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: Some(used_roundtrip),
+            },
+        )
+        .await?;
+        assert_eq!(
+            serde_json::to_value(&preview_roundtrip.rows[0])?["additional_barcodes"],
+            serde_json::json!([])
+        );
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: explicit_null,
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(imported.created, 1);
+        let product_id = match &imported.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, .. } => product_id.clone(),
+            other => panic!("expected Created, got {other:?}"),
+        };
+        let codes: Vec<String> = products_service::list_barcodes(&pool, product_id)
+            .await?
+            .into_iter()
+            .map(|b| b.barcode)
+            .collect();
+        assert_eq!(
+            codes,
+            vec!["7501234567890".to_string()],
+            "explicit null mapping must not import auto-detected secondary codes"
+        );
+        for extra in ["0001111222333", "7509999888777"] {
+            assert!(matches!(
+                products_service::find_product_by_scan(&pool, extra).await?,
+                ScanSearchResult::NotFound { .. }
+            ));
+        }
+
+        // Missing key (legacy partial mapping) must keep auto-detecting.
+        let omitted: CsvColumnMapping = serde_json::from_value(serde_json::json!({
+            "sku": 0,
+            "description": 1,
+            "barcode": 2
+        }))?;
+        let auto_pool = fresh_test_pool().await?;
+        let auto_preview = preview_product_csv(
+            &auto_pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: Some(omitted),
+            },
+        )
+        .await?;
+        assert_eq!(
+            serde_json::to_value(&auto_preview.rows[0])?["additional_barcodes"],
+            serde_json::json!(["0001111222333", "7509999888777"])
+        );
+        assert_eq!(
+            serde_json::to_value(&auto_preview.mapping_used)?["additional_barcodes"],
+            serde_json::json!(3)
+        );
+        let auto_import = import_product_csv(
+            &auto_pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: auto_preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(auto_import.created, 1);
+        let auto_id = match &auto_import.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, .. } => product_id.clone(),
+            other => panic!("expected Created, got {other:?}"),
+        };
+        assert_eq!(products_service::list_barcodes(&auto_pool, auto_id).await?.len(), 3);
+        Ok(())
+    }
+
+    /// F2 regression: literal semicolon and backslash secondary barcodes must
+    /// survive canonical export -> preview -> fresh import -> scan/list via
+    /// escaping, while normal semicolon-separated lists still split.
+    #[tokio::test]
+    async fn csv_additional_literal_semicolon_and_backslash_roundtrip_escaped(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let source = fresh_test_pool().await?;
+        let escaped = products_service::create_product(
+            &source,
+            ProductCreate {
+                sku: "ESC-SEC".into(),
+                description: "Escaped secondary".into(),
+                category_ids: None,
+                default_unit: None,
+                default_unit_id: None,
+                default_alert_days_before: 30,
+                notes: None,
+            },
+        )
+        .await?;
+        for (code, is_primary) in [
+            ("7500000000001", true),
+            ("ABC;DEF123", false),
+            ("A\\B", false),
+        ] {
+            products_service::add_barcode(
+                &source,
+                ProductBarcodeCreate {
+                    product_id: escaped.id.clone(),
+                    barcode: code.into(),
+                    barcode_type: None,
+                    is_primary,
+                },
+            )
+            .await?;
+        }
+        let plain = products_service::create_product(
+            &source,
+            ProductCreate {
+                sku: "PLAIN-LIST".into(),
+                description: "Plain secondary list".into(),
+                category_ids: None,
+                default_unit: None,
+                default_unit_id: None,
+                default_alert_days_before: 30,
+                notes: None,
+            },
+        )
+        .await?;
+        for (code, is_primary) in [
+            ("7500000000002", true),
+            ("0001111222333", false),
+            ("7509999888777", false),
+        ] {
+            products_service::add_barcode(
+                &source,
+                ProductBarcodeCreate {
+                    product_id: plain.id.clone(),
+                    barcode: code.into(),
+                    barcode_type: None,
+                    is_primary,
+                },
+            )
+            .await?;
+        }
+
+        let dir = tempdir()?;
+        let out_path = dir.path().join("products.csv");
+        let exported = export_products_csv(&source, &out_path).await?;
+        assert_eq!(exported.rows_written, 2);
+        let content = std::fs::read_to_string(&out_path)?;
+        assert!(
+            content.contains(r"ABC\;DEF123"),
+            "canonical export must escape a literal semicolon in a secondary barcode"
+        );
+        assert!(
+            content.contains(r"A\\B"),
+            "canonical export must escape a literal backslash in a secondary barcode"
+        );
+
+        let target = fresh_test_pool().await?;
+        let preview = preview_product_csv(
+            &target,
+            CsvPreviewInput {
+                content: content.clone(),
+                mapping: None,
+            },
+        )
+        .await?;
+        assert_eq!(preview.valid_rows, 2);
+        let escaped_row = preview
+            .rows
+            .iter()
+            .find(|r| r.sku.as_deref() == Some("ESC-SEC"))
+            .expect("escaped preview row");
+        let mut escaped_preview = escaped_row.additional_barcodes.clone();
+        escaped_preview.sort();
+        let mut expected_escaped = vec!["ABC;DEF123".to_string(), "A\\B".to_string()];
+        expected_escaped.sort();
+        assert_eq!(escaped_preview, expected_escaped);
+        let plain_row = preview
+            .rows
+            .iter()
+            .find(|r| r.sku.as_deref() == Some("PLAIN-LIST"))
+            .expect("plain preview row");
+        let mut expected_plain =
+            vec!["0001111222333".to_string(), "7509999888777".to_string()];
+        expected_plain.sort();
+        assert_eq!(plain_row.additional_barcodes, expected_plain);
+
+        let imported = import_product_csv(
+            &target,
+            CsvImportInput {
+                content: content.clone(),
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+        assert_eq!(imported.created, 2);
+        assert_eq!(imported.skipped, 0);
+        assert_eq!(imported.invalid, 0);
+        let escaped_id = match &imported
+            .rows
+            .iter()
+            .find(|r| r.sku == "ESC-SEC")
+            .expect("escaped import row")
+            .outcome
+        {
+            CsvImportRowOutcome::Created { product_id, .. } => product_id.clone(),
+            other => panic!("expected Created, got {other:?}"),
+        };
+        let mut escaped_codes: Vec<String> = products_service::list_barcodes(&target, escaped_id)
+            .await?
+            .into_iter()
+            .map(|b| b.barcode)
+            .collect();
+        escaped_codes.sort();
+        let mut expected_codes = vec![
+            "7500000000001".to_string(),
+            "ABC;DEF123".to_string(),
+            "A\\B".to_string(),
+        ];
+        expected_codes.sort();
+        assert_eq!(escaped_codes, expected_codes);
+        match products_service::find_product_by_scan(&target, "ABC;DEF123").await? {
+            ScanSearchResult::Found { product, .. } => assert_eq!(product.sku, "ESC-SEC"),
+            other => panic!("literal semicolon barcode must scan, got {other:?}"),
+        }
+        match products_service::find_product_by_scan(&target, "A\\B").await? {
+            ScanSearchResult::Found { product, .. } => assert_eq!(product.sku, "ESC-SEC"),
+            other => panic!("literal backslash barcode must scan, got {other:?}"),
+        }
+        for split in ["ABC", "DEF123"] {
+            assert!(matches!(
+                products_service::find_product_by_scan(&target, split).await?,
+                ScanSearchResult::NotFound { .. }
+            ));
+        }
+        let plain_id = match &imported
+            .rows
+            .iter()
+            .find(|r| r.sku == "PLAIN-LIST")
+            .expect("plain import row")
+            .outcome
+        {
+            CsvImportRowOutcome::Created { product_id, .. } => product_id.clone(),
+            other => panic!("expected Created, got {other:?}"),
+        };
+        let mut plain_codes: Vec<String> = products_service::list_barcodes(&target, plain_id)
+            .await?
+            .into_iter()
+            .map(|b| b.barcode)
+            .collect();
+        plain_codes.sort();
+        let mut expected_plain_codes = vec![
+            "7500000000002".to_string(),
+            "0001111222333".to_string(),
+            "7509999888777".to_string(),
+        ];
+        expected_plain_codes.sort();
+        assert_eq!(plain_codes, expected_plain_codes);
         Ok(())
     }
 }

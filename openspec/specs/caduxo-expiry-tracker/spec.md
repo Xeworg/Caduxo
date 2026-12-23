@@ -1191,6 +1191,66 @@ Caduxo shall allow users to map CSV columns manually when the source file uses d
 
 Caduxo shall show an import preview with duplicate warnings before committing imported products.
 
+### Requirement: multi-barcode CSV export/import round trip
+
+Caduxo shall preserve every barcode of a product across the canonical
+products CSV export and import.
+
+The canonical products export header includes `primary_barcode` and
+`additional_barcodes`; `additional_barcodes` is a backslash-escaped,
+semicolon-separated list of the remaining barcodes: within each additional
+barcode literal `\` is encoded as `\\` and literal `;` as `\;`, then encoded
+barcodes are joined with an unescaped `;`. Import must decode those escapes
+(`\\` -> `\`, `\;` -> `;`), keep unescaped lists splitting normally, and
+preserve literal semicolons/backslashes as part of one barcode rather than
+splitting them. Import must auto-detect those headers and accept an optional
+explicit `CsvColumnMapping.additional_barcodes` column index: an omitted key
+auto-detects (legacy partial mappings), a numeric index maps that column
+(including manual changes), and explicit `null` (`Not mapped`) disables
+auto-detection so no secondary column is read for preview or import while
+`mapping_used` still serializes as number or `null`. The ordinary
+single-barcode column (`barcode`, `upc`, `primary_barcode`, or any existing
+alias) remains one literal value and must not be split on `;`; a valid
+semicolon inside that value is preserved unchanged. `additional_barcodes`
+tokens are trimmed, blank tokens dropped, duplicates deduplicated, and any
+value repeating the primary barcode omitted so no empty, phantom, or
+duplicate barcode rows are created. Exact textual values, including leading
+zeros, must survive preview, commit, storage, and scanner lookup. Preview
+must expose the decoded `additional_barcodes` list per row so the user sees
+what will be read.
+
+Import attaches the primary barcode as the product's primary barcode and the
+additional barcodes as non-primary barcodes on that same product row. Under
+`Update`, existing product fields and the existing primary-barcode
+designation are preserved while missing barcodes are attached without
+overwriting or reassigning another product's barcode. Invalid additional
+barcodes reject the row before any product or counter mutation. A barcode
+owned by another non-retired product blocks a new-SKU row with the existing
+per-strategy outcome and leaves no partial product, barcode, or counters;
+retired-only owners keep the existing reusable/pass-through semantics.
+Existing single-barcode Skip, Update, and Review outcomes remain unchanged.
+
+#### Scenario: exported multi-barcode product round-trips
+
+- GIVEN a product has primary barcode `7501111111111` and additional
+  barcodes `0002222222222` and `7503333333333`
+- WHEN its exported products CSV is previewed and imported into an empty
+  catalog
+- THEN preview lists both additional barcodes and import attaches all three
+  codes to the new product with `7501111111111` as primary
+- AND exact textual values including the leading-zero `0002222222222` are
+  preserved and found by barcode/scanner lookup
+
+#### Scenario: literal delimiters in secondary barcodes round-trip
+
+- GIVEN a product has a secondary barcode containing a literal `;` or `\`
+- WHEN its canonical products CSV is exported, previewed, and imported into
+  an empty catalog
+- THEN the decoded secondary barcode stays one literal value and exact
+  scanner lookup finds it
+- AND an unescaped semicolon-separated external list still imports its
+  separate barcode values
+
 ## Capability: Reports
 
 ### Requirement: MVP reports

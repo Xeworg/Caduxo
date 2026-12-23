@@ -28,6 +28,8 @@ export interface CsvColumnMapping {
    sku?: number | null;
    description?: number | null;
    barcode?: number | null;
+   /** Optional column index of escaped semicolon-separated additional barcodes; explicit null disables auto-detection. */
+   additional_barcodes?: number | null;
    category?: number | null;
    default_unit?: number | null;
    default_alert_days_before?: number | null;
@@ -99,6 +101,8 @@ export interface CsvPreviewRow {
    sku?: string | null;
    description?: string | null;
    barcode?: string | null;
+   /** Decoded secondary barcodes for this row. */
+   additional_barcodes: string[];
    category?: string | null;
    default_unit?: string | null;
    default_alert_days_before?: number | null;

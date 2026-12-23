@@ -332,8 +332,12 @@
         <span class="card-title">{$LL.csvImport.expectedColumns()}</span>
         <span class="card-desc">
           {$LL.csvImport.required()}: <code>sku</code>, <code>description</code><br />
-          {$LL.csvImport.optional()}: <code>barcode</code>, <code>category</code>,
-          <code>unit</code>, <code>alert_days_before</code>, <code>notes</code>
+          {$LL.csvImport.optional()}: <code>primary_barcode</code> / <code>barcode</code>,
+          <code>additional_barcodes</code>
+          (<code>a;b</code> &rarr; <code>[a,b]</code>,
+          <code>a\;b</code> &rarr; <code>[a;b]</code>,
+          <code>a\\b</code> &rarr; <code>[a\b]</code>),
+          <code>category</code>, <code>unit</code>, <code>alert_days_before</code>, <code>notes</code>
         </span>
       </div>
     </div>
@@ -457,7 +461,16 @@
                 <td class="row-num">{row.row_index}</td>
                 <td class="cell-mono">{row.sku ?? "—"}</td>
                 <td>{row.description ?? "—"}</td>
-                <td class="cell-mono cell-muted">{row.barcode ?? "—"}</td>
+                <td class="cell-mono cell-muted">
+                  {#if row.barcode || (row.additional_barcodes ?? []).length > 0}
+                    {#if row.barcode}<div>{row.barcode}</div>{/if}
+                    {#each (row.additional_barcodes ?? []) as extra}
+                      <div>{extra}</div>
+                    {/each}
+                  {:else}
+                    —
+                  {/if}
+                </td>
                 <td><span class="badge {badge.cls}">{badge.label}</span></td>
                 <td class="detail-cell">{@html detailMsg}</td>
               </tr>

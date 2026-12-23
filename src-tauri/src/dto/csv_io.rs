@@ -7,11 +7,23 @@
 //!
 //! Mapping modal, import commit, and conflict strategies are deferred to Slice 10b.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 // ============================================================
 // Column mapping
 // ============================================================
+
+/// Deserializes a present mapping column as `Some(index)` or explicit `null`
+/// as `Some(None)`. An omitted key bypasses this function and defaults to the
+/// outer `None`, preserving legacy partial-mapping auto-detection.
+fn deserialize_explicit_column<'de, D>(
+    deserializer: D,
+) -> Result<Option<Option<usize>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Option::<usize>::deserialize(deserializer).map(Some)
+}
 
 /// Optional column mapping override. When `None`, the backend detects the
 /// mapping from the CSV header row using canonical aliases.
@@ -23,6 +35,12 @@ pub struct CsvColumnMapping {
     pub description: Option<usize>,
     /// Column index (0-based) of the barcode/UPC column. Optional.
     pub barcode: Option<usize>,
+    /// Column index (0-based) of the escaped semicolon-separated additional
+    /// barcode column. Outer `None` (key omitted) auto-detects; `Some(None)`
+    /// (explicit `null`, UI "Not mapped") disables auto-detection; `Some(Some(i))`
+    /// selects column `i`. Serializes as a number or `null` for the UI.
+    #[serde(default, deserialize_with = "deserialize_explicit_column")]
+    pub additional_barcodes: Option<Option<usize>>,
     /// Column index (0-based) of the category name column. Optional.
     pub category: Option<usize>,
     /// Column index (0-based) of the default unit column. Optional.
@@ -118,8 +136,12 @@ pub struct CsvPreviewRow {
     pub sku: Option<String>,
     /// Parsed description.
     pub description: Option<String>,
-    /// Parsed barcode (single value; multi-barcode rows not supported here).
+    /// Parsed primary barcode (literal value; never split on `;`).
     pub barcode: Option<String>,
+    /// Parsed (decoded) additional barcodes from the escaped
+    /// semicolon-separated cell, trimmed, deduplicated, and excluding any
+    /// value equal to `barcode`.
+    pub additional_barcodes: Vec<String>,
     /// Parsed category name (not resolved to a category id yet).
     pub category: Option<String>,
     /// Parsed default unit.

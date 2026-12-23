@@ -44,6 +44,7 @@
   let selectedSku: string = initialMapping.sku != null ? String(initialMapping.sku) : "";
   let selectedDescription: string = initialMapping.description != null ? String(initialMapping.description) : "";
   let selectedBarcode: string = initialMapping.barcode != null ? String(initialMapping.barcode) : "";
+  let selectedAdditional: string = initialMapping.additional_barcodes != null ? String(initialMapping.additional_barcodes) : "";
   let selectedCategory: string = initialMapping.category != null ? String(initialMapping.category) : "";
   let selectedUnit: string = initialMapping.default_unit != null ? String(initialMapping.default_unit) : "";
   let selectedAlertDays: string = initialMapping.default_alert_days_before != null ? String(initialMapping.default_alert_days_before) : "";
@@ -60,6 +61,7 @@
     if (selectedSku === idx) return "sku";
     if (selectedDescription === idx) return "description";
     if (selectedBarcode === idx) return "barcode";
+    if (selectedAdditional === idx) return "additional_barcodes";
     if (selectedCategory === idx) return "category";
     if (selectedUnit === idx) return "default_unit";
     if (selectedAlertDays === idx) return "default_alert_days_before";
@@ -92,6 +94,7 @@
       sku: numOrNull(selectedSku),
       description: numOrNull(selectedDescription),
       barcode: numOrNull(selectedBarcode),
+      additional_barcodes: numOrNull(selectedAdditional),
       category: numOrNull(selectedCategory),
       default_unit: numOrNull(selectedUnit),
       default_alert_days_before: numOrNull(selectedAlertDays),
@@ -107,6 +110,7 @@
   $: skuOptions = colOptions();
   $: descOptions = colOptions();
   $: barcodeOptions = colOptions();
+  $: additionalOptions = colOptions();
   $: categoryOptions = colOptions();
   $: unitOptions = colOptions();
   $: alertOptions = colOptions();
@@ -200,6 +204,28 @@
             <td class="preview" id="map-col-bc-hint">
               {selectedBarcode !== "" && headers[Number(selectedBarcode)]
                 ? headers[Number(selectedBarcode)]
+                : "—"}
+            </td>
+          </tr>
+
+          <!-- Additional Barcodes -->
+          <tr>
+            <td>
+              <span class="field-label">{$LL.csvImport.barcode()}</span>
+              <span class="field-note"><code>additional_barcodes</code> (<code>\;</code>, <code>\\</code>)</span>
+            </td>
+            <td>
+              <Listbox
+                bind:value={selectedAdditional}
+                options={additionalOptions}
+                size="sm"
+                aria-label={`${$LL.csvImport.barcode()} additional_barcodes`}
+                aria-describedby="map-col-additional-hint"
+              />
+            </td>
+            <td class="preview" id="map-col-additional-hint">
+              {selectedAdditional !== "" && headers[Number(selectedAdditional)]
+                ? headers[Number(selectedAdditional)]
                 : "—"}
             </td>
           </tr>
@@ -356,6 +382,12 @@
     font-size: 0.7rem;
     color: var(--color-error);
     font-weight: 500;
+    display: block;
+  }
+
+  .field-note {
+    font-size: 0.7rem;
+    color: color-mix(in oklch, var(--color-base-content) 60%, transparent);
     display: block;
   }
 
