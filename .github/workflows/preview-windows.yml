@@ -1,0 +1,118 @@
+name: Windows Preview
+
+on:
+  push:
+    tags:
+      - "preview-*"
+
+permissions:
+  contents: read
+
+jobs:
+  preview-windows:
+    name: Unsigned Windows preview build
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Validate preview tag matches app version
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          case "$TAG_NAME" in
+            preview-*) ;;
+            *)
+              echo "::error::Preview workflow only accepts tags matching preview-* (got: $TAG_NAME)"
+              exit 1
+              ;;
+          esac
+          node scripts/generate-updater-manifest.mjs --check-tag-only --tag "v${TAG_NAME#preview-}" --verify-repo .
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: TypeScript / Svelte type check
+        run: npm run check
+
+      - name: Tauri unsigned preview build
+        run: npm run tauri build
+
+      - name: Collect preview artifacts
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $artifactDir = Join-Path $env:RUNNER_TEMP 'preview-windows-artifacts'
+          New-Item -ItemType Directory -Path $artifactDir -Force | Out-Null
+
+          $exePath = 'src-tauri\target\release\Caduxo.exe'
+          if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
+            throw "Missing expected Windows executable: $exePath"
+          }
+          $exe = Get-Item -LiteralPath $exePath -ErrorAction Stop
+          if ($exe.Length -le 0) {
+            throw "Empty Windows executable: $exePath"
+          }
+
+          $nsis = @(Get-ChildItem -Path 'src-tauri\target\release\bundle\nsis' -Filter '*-setup.exe' -File -ErrorAction SilentlyContinue)
+          if ($nsis.Count -ne 1) {
+            throw "Expected exactly one NSIS setup executable (src-tauri\target\release\bundle\nsis\*-setup.exe), found $($nsis.Count)"
+          }
+          if ($nsis[0].Length -le 0) {
+            throw "Empty NSIS setup executable: $($nsis[0].FullName)"
+          }
+
+          $msi = @(Get-ChildItem -Path 'src-tauri\target\release\bundle\msi' -Filter '*.msi' -File -ErrorAction SilentlyContinue)
+          if ($msi.Count -ne 1) {
+            throw "Expected exactly one MSI installer (src-tauri\target\release\bundle\msi\*.msi), found $($msi.Count)"
+          }
+          if ($msi[0].Length -le 0) {
+            throw "Empty MSI installer: $($msi[0].FullName)"
+          }
+
+          $entries = @(
+            @{ Source = $exe.FullName; Name = $exe.Name },
+            @{ Source = $nsis[0].FullName; Name = $nsis[0].Name },
+            @{ Source = $msi[0].FullName; Name = $msi[0].Name }
+          )
+          $names = @($entries | ForEach-Object { $_.Name })
+          if (@($names | Select-Object -Unique).Count -ne $names.Count) {
+            throw 'Collected preview artifacts have duplicate basenames'
+          }
+          foreach ($entry in $entries) {
+            Copy-Item -LiteralPath $entry.Source -Destination (Join-Path $artifactDir $entry.Name) -ErrorAction Stop
+          }
+
+          $sortedNames = [string[]]$names
+          [System.Array]::Sort($sortedNames, [System.StringComparer]::Ordinal)
+          $lines = foreach ($name in $sortedNames) {
+            $hash = (Get-FileHash -LiteralPath (Join-Path $artifactDir $name) -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+            "$hash  $name"
+          }
+          $sumsPath = Join-Path $artifactDir 'SHA256SUMS.txt'
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText($sumsPath, (($lines -join "`n") + "`n"), $utf8NoBom)
+
+          Write-Host 'Collected preview artifacts:'
+          Get-ChildItem -LiteralPath $artifactDir | Sort-Object Name | ForEach-Object {
+            Write-Host "  $($_.Name) ($($_.Length) bytes)"
+          }
+
+      - name: Upload preview artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: caduxo-${{ github.ref_name }}-windows
+          path: ${{ runner.temp }}/preview-windows-artifacts
+          retention-days: 14
+          if-no-files-found: error
