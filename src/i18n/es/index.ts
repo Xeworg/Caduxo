@@ -876,6 +876,11 @@ const es: BaseTranslation = {
     selectBackupFile: "Seleccionar archivo de respaldo para restaurar",
     selecting: "Seleccionando…",
     backupValidated: "✅ Archivo de respaldo validado",
+    legacyBackupValidated: "✅ Respaldo antiguo validado — requiere actualización",
+    legacyBackupNotice:
+      "Este respaldo usa el esquema v{from}, un esquema Caduxo anterior compatible. Al restaurarlo se actualizará a v{to} antes de reemplazar tus datos actuales.",
+    legacyRestoreConfirm:
+      "Este respaldo se actualizará del esquema v{from} al v{to} antes de reemplazar tus datos actuales.",
     restoreConfirm: "¿Estás seguro? Esto reemplazará permanentemente todos los datos actuales con el respaldo.",
     restoreConfirmPrompt: "¿Estás seguro? Esto reemplazará permanentemente todos los datos actuales con el respaldo.",
     restoreButton: "Restaurar desde este respaldo",
@@ -909,6 +914,14 @@ const es: BaseTranslation = {
       schemaCheckFailed: "No se pudo ejecutar la verificación del esquema",
       schemaVersionInvalid: "La versión {v} del esquema no es una base de datos Caduxo válida",
       schemaVersionCompatible: "La versión del esquema es compatible",
+      migrationHistoryInvalid: "El historial de migraciones no es una línea válida de Caduxo",
+      schemaVersionUnsupported:
+        "La versión {v} del esquema es más reciente de lo que esta app admite (máximo {max})",
+      foreignKeyCheckFailed: "Falló la verificación de integridad de claves foráneas",
+      sourceSidecarsPresent:
+        "El respaldo tiene estado pendiente en archivos auxiliares de SQLite ({sidecars}); exporta un respaldo nuevo y autocontenido antes de restaurar.",
+      legacyUpgradeRequired:
+        "El respaldo antiguo del esquema v{from} se actualizará a v{to} al restaurar",
     },
   },
 

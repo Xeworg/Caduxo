@@ -47,6 +47,11 @@ pub struct RestoreValidation {
     pub detected_schema_version: Option<i64>,
     /// Whether the backup passed all checks and is safe to restore.
     pub can_restore: bool,
+    /// Whether restoring this backup requires migrating an older supported
+    /// Caduxo schema to the latest schema before replacing active data.
+    pub requires_upgrade: bool,
+    /// The latest schema version supported by this build (the restore target).
+    pub latest_schema_version: i64,
 }
 
 /// Result of a successful restore operation.

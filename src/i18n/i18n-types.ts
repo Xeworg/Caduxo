@@ -3056,6 +3056,9 @@ type RootTranslation = {
 		 * ✅​ ​B​a​c​k​u​p​ ​f​i​l​e​ ​v​a​l​i​d​a​t​e​d
 		 */
 		backupValidated: string
+		legacyBackupValidated: string
+		legacyBackupNotice: RequiredParams<'from' | 'to'>
+		legacyRestoreConfirm: RequiredParams<'from' | 'to'>
 		/**
 		 * A​r​e​ ​y​o​u​ ​s​u​r​e​?​ ​T​h​i​s​ ​w​i​l​l​ ​p​e​r​m​a​n​e​n​t​l​y​ ​r​e​p​l​a​c​e​ ​a​l​l​ ​c​u​r​r​e​n​t​ ​d​a​t​a​ ​w​i​t​h​ ​t​h​e​ ​b​a​c​k​u​p​.
 		 */
@@ -3168,6 +3171,11 @@ type RootTranslation = {
 			 * S​c​h​e​m​a​ ​v​e​r​s​i​o​n​ ​i​s​ ​c​o​m​p​a​t​i​b​l​e
 			 */
 			schemaVersionCompatible: string
+			migrationHistoryInvalid: string
+			schemaVersionUnsupported: RequiredParams<'max' | 'v'>
+			foreignKeyCheckFailed: string
+			sourceSidecarsPresent: RequiredParams<'sidecars'>
+			legacyUpgradeRequired: RequiredParams<'from' | 'to'>
 		}
 	}
 	csvImport: {
@@ -7967,6 +7975,9 @@ export type TranslationFunctions = {
 		 * ✅ Backup file validated
 		 */
 		backupValidated: () => LocalizedString
+		legacyBackupValidated: () => LocalizedString
+		legacyBackupNotice: (arg: { from: unknown, to: unknown }) => LocalizedString
+		legacyRestoreConfirm: (arg: { from: unknown, to: unknown }) => LocalizedString
 		/**
 		 * Are you sure? This will permanently replace all current data with the backup.
 		 */
@@ -8076,6 +8087,11 @@ export type TranslationFunctions = {
 			 * Schema version is compatible
 			 */
 			schemaVersionCompatible: () => LocalizedString
+			migrationHistoryInvalid: () => LocalizedString
+			schemaVersionUnsupported: (arg: { max: unknown, v: unknown }) => LocalizedString
+			foreignKeyCheckFailed: () => LocalizedString
+			sourceSidecarsPresent: (arg: { sidecars: unknown }) => LocalizedString
+			legacyUpgradeRequired: (arg: { from: unknown, to: unknown }) => LocalizedString
 		}
 	}
 	csvImport: {

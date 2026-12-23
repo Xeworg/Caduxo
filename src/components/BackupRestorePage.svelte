@@ -134,15 +134,19 @@
     schemaCheckFailed: "schema_check_failed",
     schemaVersionInvalid: "schema_version_invalid",
     schemaVersionCompatible: "schema_version_compatible",
+    migrationHistoryInvalid: "migration_history_invalid",
+    schemaVersionUnsupported: "schema_version_unsupported",
+    foreignKeyCheckFailed: "foreign_key_check_failed",
+    sourceSidecarsPresent: "source_sidecars_present",
+    legacyUpgradeRequired: "legacy_schema_upgrade_required",
   } as const;
 
   /**
-   * Number of tables the backend requires in a Caduxo backup. Mirrors
-   * `REQUIRED_TABLES.len()` in `services::backup_restore`; kept as a
-   * constant here so the localized "All N required tables present" message
-   * shows the same number the backend emits in the English fallback.
+   * Number of tables the backend requires at the latest schema. Mirrors the
+   * latest-schema required-table set in `services::backup_restore`; used only
+   * as a fallback when the backend check message does not include its count.
    */
-  const REQUIRED_TABLES_COUNT = 8;
+  const REQUIRED_TABLES_COUNT = 15;
 
   /** Stable backend check codes split into passing / failing marks. */
   const PASSING_CHECK_CODES = new Set<string>([
@@ -151,6 +155,7 @@
     CHECK_CODES.schemaVersionDetected,
     CHECK_CODES.integrityCheckOk,
     CHECK_CODES.schemaVersionCompatible,
+    CHECK_CODES.legacyUpgradeRequired,
   ]);
 
   const FAILING_CHECK_CODES = new Set<string>([
@@ -160,6 +165,10 @@
     CHECK_CODES.integrityCheckFailed,
     CHECK_CODES.schemaCheckFailed,
     CHECK_CODES.schemaVersionInvalid,
+    CHECK_CODES.migrationHistoryInvalid,
+    CHECK_CODES.schemaVersionUnsupported,
+    CHECK_CODES.foreignKeyCheckFailed,
+    CHECK_CODES.sourceSidecarsPresent,
   ]);
 
   function checkOk(code: string | null | undefined): boolean | null {
@@ -186,10 +195,12 @@
         return $LL.backupRestore.checks.sqliteHeaderValid();
       case CHECK_CODES.sqliteHeaderInvalid:
         return $LL.backupRestore.checks.sqliteHeaderInvalid();
-      case CHECK_CODES.requiredTablesPresent:
+      case CHECK_CODES.requiredTablesPresent: {
+        const match = fallback.match(/All\s+(\d+)\s+required tables present/);
         return $LL.backupRestore.checks.requiredTablesPresent({
-          n: REQUIRED_TABLES_COUNT,
+          n: match?.[1] ?? REQUIRED_TABLES_COUNT,
         });
+      }
       case CHECK_CODES.requiredTablesMissing:
         return $LL.backupRestore.checks.requiredTablesMissing();
       case CHECK_CODES.schemaVersionDetected: {
@@ -212,6 +223,31 @@
       }
       case CHECK_CODES.schemaVersionCompatible:
         return $LL.backupRestore.checks.schemaVersionCompatible();
+      case CHECK_CODES.migrationHistoryInvalid:
+        return $LL.backupRestore.checks.migrationHistoryInvalid();
+      case CHECK_CODES.schemaVersionUnsupported: {
+        const match = fallback.match(/Schema version\s+(-?\d+)/);
+        const maxMatch = fallback.match(/maximum\s+(-?\d+)/);
+        return $LL.backupRestore.checks.schemaVersionUnsupported({
+          v: match?.[1] ?? "?",
+          max: maxMatch?.[1] ?? "?",
+        });
+      }
+      case CHECK_CODES.foreignKeyCheckFailed:
+        return $LL.backupRestore.checks.foreignKeyCheckFailed();
+      case CHECK_CODES.sourceSidecarsPresent: {
+        const match = fallback.match(/sidecar state \(([^)]+)\)/);
+        return $LL.backupRestore.checks.sourceSidecarsPresent({
+          sidecars: match?.[1] ?? "SQLite",
+        });
+      }
+      case CHECK_CODES.legacyUpgradeRequired: {
+        const match = fallback.match(/schema v(-?\d+) will be upgraded to v(-?\d+)/);
+        return $LL.backupRestore.checks.legacyUpgradeRequired({
+          from: match?.[1] ?? "?",
+          to: match?.[2] ?? "?",
+        });
+      }
       default:
         return fallback;
     }
@@ -271,7 +307,9 @@
         <div class="backup-validation" aria-live="polite">
           <h3 class="validation-title">
             {validation.canRestore
-              ? $LL.backupRestore.backupValidated()
+              ? validation.requiresUpgrade
+                ? $LL.backupRestore.legacyBackupValidated()
+                : $LL.backupRestore.backupValidated()
               : $LL.backupRestore.cannotRestore()}
           </h3>
 
@@ -285,7 +323,9 @@
             -->
             <Table
               aria-label={validation.canRestore
-                ? $LL.backupRestore.backupValidated()
+                ? validation.requiresUpgrade
+                  ? $LL.backupRestore.legacyBackupValidated()
+                  : $LL.backupRestore.backupValidated()
                 : $LL.backupRestore.cannotRestore()}
             >
               {#snippet body()}
@@ -312,6 +352,17 @@
             </Table>
           </div>
 
+          {#if validation.canRestore && validation.requiresUpgrade}
+            <div class="backup-alert backup-legacy-notice" role="status">
+              <Alert variant="warning">
+                {$LL.backupRestore.legacyBackupNotice({
+                  from: String(validation.detectedSchemaVersion ?? "?"),
+                  to: String(validation.latestSchemaVersion ?? "?"),
+                })}
+              </Alert>
+            </div>
+          {/if}
+
           {#if validation.canRestore}
             {#if !showRestoreConfirm}
               <div class="backup-actions soft-danger">
@@ -333,6 +384,14 @@
                   <strong>{$LL.common.confirm()}</strong>
                   {$LL.backupRestore.restoreConfirmPrompt()}
                 </p>
+                {#if validation.requiresUpgrade}
+                  <p class="confirm-legacy">
+                    {$LL.backupRestore.legacyRestoreConfirm({
+                      from: String(validation.detectedSchemaVersion ?? "?"),
+                      to: String(validation.latestSchemaVersion ?? "?"),
+                    })}
+                  </p>
+                {/if}
                 <div class="confirm-actions soft-danger">
                   <Button
                     variant="danger"
@@ -617,6 +676,11 @@
     margin: 0;
     font-size: 0.8125rem;
     line-height: 1.5;
+  }
+
+  .confirm-box .confirm-legacy {
+    margin-top: 6px;
+    font-weight: 600;
   }
 
   .confirm-actions {

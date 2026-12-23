@@ -1918,7 +1918,65 @@ Caduxo shall support normal operation without internet access.
 
 ### Requirement: backup and restore
 
-Caduxo shall provide a manual backup/export and restore path.
+Caduxo shall provide a manual backup/export and restore path, including safe restoration of supported older-schema backups.
+
+Backup validation SHALL treat the source file as read-only and recognize an older supported Caduxo schema only when its `_sqlx_migrations` history is a contiguous successful authored lineage from V1 through the detected version, every applied description and sqlx checksum matches the shared migration catalog, the tables expected for that lineage are present, and bounded SQLite integrity plus foreign-key checks pass. Detection SHALL NOT rely on `MAX(version)` alone. Unknown, future, gapped, failed, inconsistent, checksum-modified, foreign, corrupt, or missing-required-table backups SHALL be rejected without changing active data, the active pool, or the recovery file. Validation SHALL return the detected schema version, the latest supported schema version, and whether a supported legacy backup requires an upgrade so the UI can show a clear localized distinction and keep explicit destructive confirmation.
+
+A source backup SHALL be a self-contained portable file: nonempty SQLite `-wal`, `-shm`, or `-journal` sidecars that may carry committed or rollback-recordable state SHALL be rejected before any SQLite validation connection or promotion, with an actionable check naming the pending sidecar suffixes, and without checkpointing or modifying the source. Staging SHALL recheck source sidecars before and after copy and verify the finalized candidate's WAL checkpoint and rollback-journal mode were actually accepted before clearing only empty staging leftovers. Standard exports and no-sidecar backups (including supported legacy V17 samples) SHALL remain supported.
+
+Staging SHALL create a fresh private writable file before copying source bytes (mode 0600 on Unix; normal platform-safe new-file creation elsewhere) rather than copying the source's permissions or broadening write bits. Restoring a read-only 0444 source SHALL leave the promoted active database owner-private with no group or world read/write bits, while leaving the source file's bytes and 0444 mode unchanged.
+
+#### Scenario: supported legacy backup reports upgrade and restores after explicit confirmation
+
+- GIVEN a genuine older supported Caduxo backup with valid migration history, lineage tables, integrity, and foreign keys
+- WHEN validation runs
+- THEN it is reported as restorable with a legacy upgrade signal and detected/latest schema versions
+- AND the source file remains byte-for-byte unchanged
+- WHEN restore is requested without explicit confirmation
+- THEN the destructive-confirmation rule rejects it without touching active data
+- WHEN restore is confirmed through the real restore command
+- THEN the actual source is revalidated
+- AND an isolated same-directory staging copy is migrated with the authored migration runner to the latest schema
+- AND the prepared copy is verified for the latest tables, integrity, and foreign keys, checkpointed, and finalized without pending sidecars before promotion
+- AND the reopened pool exposes the legacy data through current app services
+- AND the previous active database is retained as the recovery file while the original backup source remains unchanged
+
+#### Scenario: legacy migration failure preserves active state and recovery
+
+- GIVEN a backup whose history/version/table preflight passes but whose staged migration fails
+- WHEN restore is confirmed
+- THEN the failure retains migration-stage detail and an error is returned
+- AND the active database, active pool, recovery file, and original backup source remain unchanged with no staging leftovers
+
+#### Scenario: invalid or unsupported backup histories are rejected
+
+- GIVEN a non-Caduxo, corrupt, future-version, gapped, failed-migration, checksum-modified, inconsistent-history, missing-table, or foreign-key-violating file
+- WHEN validation or restore runs
+- THEN it is rejected without stored changes and with stage-specific validation details
+
+#### Scenario: portable backup with pending SQLite sidecars is rejected without mutation
+
+- GIVEN a genuine backup whose committed record is present only in a nonempty `-wal` sidecar, or a backup with a nonempty rollback `-journal` sidecar
+- WHEN validation or confirmed restore runs
+- THEN it is rejected before opening a SQLite validation connection or staging/promotion with an actionable sidecar check naming the suffix
+- AND the main file and all sidecars remain byte-for-byte unchanged
+- AND active data, the active pool, and the recovery file remain untouched
+- AND a self-contained no-sidecar V17 backup and standard exports remain supported
+
+#### Scenario: restoring a read-only backup keeps the active database private
+
+- GIVEN a genuine supported V17 or latest backup source with mode 0444 and no pending sidecars
+- WHEN confirmed restore succeeds
+- THEN the promoted active database is created with private owner read/write permissions and no group/world read/write bits (0600 on Unix)
+- AND restored data reads through current services and the pool remains healthy
+- AND the original backup source bytes and 0444 mode remain unchanged
+
+#### Scenario: current-schema pre-update snapshots remain current-only
+
+- GIVEN the pre-update snapshot guard validates an exported snapshot
+- WHEN the snapshot is a legacy schema that would require upgrade
+- THEN the guard rejects it rather than relaxing the snapshot contract
+- AND a current-schema snapshot continues to validate and restore through the normal confirmation path
 
 ### Requirement: migrations
 

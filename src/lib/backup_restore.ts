@@ -37,6 +37,10 @@ export interface RestoreValidation {
  checkCodes: (string | null)[];
  detectedSchemaVersion: number | null;
  canRestore: boolean;
+ /** Whether the backup uses an older supported schema that will be upgraded on restore. */
+ requiresUpgrade: boolean;
+ /** Latest schema version supported by the current build (restore target). */
+ latestSchemaVersion: number;
 }
 
 /** Result of a successful restore operation. */

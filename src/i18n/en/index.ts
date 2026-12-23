@@ -874,6 +874,11 @@ const en: BaseTranslation = {
     selectBackupFile: "Select backup file to restore",
     selecting: "Selecting…",
     backupValidated: "✅ Backup file validated",
+    legacyBackupValidated: "✅ Older backup validated — upgrade required",
+    legacyBackupNotice:
+      "This backup uses schema v{from}, an older supported Caduxo schema. Restoring will upgrade it to v{to} before replacing your current data.",
+    legacyRestoreConfirm:
+      "This backup will be upgraded from schema v{from} to v{to} before replacing your current data.",
     restoreConfirm: "Are you sure? This will permanently replace all current data with the backup.",
     restoreConfirmPrompt: "Are you sure? This will permanently replace all current data with the backup.",
     restoreButton: "Restore from this backup",
@@ -907,6 +912,14 @@ const en: BaseTranslation = {
       schemaCheckFailed: "Schema check failed to run",
       schemaVersionInvalid: "Schema version {v} is not a valid Caduxo database",
       schemaVersionCompatible: "Schema version is compatible",
+      migrationHistoryInvalid: "Migration history is not a valid Caduxo lineage",
+      schemaVersionUnsupported:
+        "Schema version {v} is newer than this app supports (maximum {max})",
+      foreignKeyCheckFailed: "Foreign-key integrity check failed",
+      sourceSidecarsPresent:
+        "Backup has pending SQLite sidecar state ({sidecars}); export a fresh self-contained backup before restoring.",
+      legacyUpgradeRequired:
+        "Legacy backup schema v{from} will be upgraded to v{to} on restore",
     },
   },
 
