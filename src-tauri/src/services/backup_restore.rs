@@ -1003,6 +1003,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pre_update_backup_missing_active_db_fails_without_touching_app_data() {
+        let tmp = tempdir().unwrap();
+        let app_data = tmp.path().join("app-data");
+        std::fs::create_dir_all(&app_data).unwrap();
+        let sentinel = app_data.join("staged-sentinel.txt");
+        let sentinel_bytes = b"staged app-data sentinel must survive";
+        std::fs::write(&sentinel, sentinel_bytes).unwrap();
+        let active_db = app_data.join("live-caduxo.db");
+        assert!(!active_db.exists());
+
+        match create_pre_update_backup(&app_data, &active_db).await {
+            Err(AppError::Infrastructure(InfrastructureError::BackupIo(message))) => {
+                assert_eq!(
+                    message,
+                    "active database file is missing; pre-update backup aborted"
+                );
+            }
+            other => panic!("expected missing active database BackupIo error, got {other:?}"),
+        }
+
+        assert!(!pre_update_backup_dir(&app_data).exists());
+        assert!(!active_db.exists(), "missing active DB path must not be created");
+        assert_eq!(std::fs::read(&sentinel).unwrap(), sentinel_bytes);
+    }
+
+    #[tokio::test]
     async fn pre_update_backup_rejects_invalid_snapshot_and_removes_its_partial_file() {
         let tmp = tempdir().unwrap();
         let app_data = tmp.path().join("app-data");
