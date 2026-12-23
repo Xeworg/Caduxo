@@ -1,48 +1,22 @@
 <!--
-  ReportsPage.svelte — reports configurator + preview
-  (PR 8b forms + PR 8a.2 visual correction + PR 9a tables of
-  caduxo-daisyui-redesign).
+  ReportsPage.svelte — reports configurator + preview.
 
-  Filter chrome migration to shared UI primitives:
-    - Listbox.svelte for the store / location / urgency filter
-      selects (PR 8a.2 visual correction — replaced
-      `Select.svelte` because the underlying native `<select>`
-      dropdown leaked OS-styled chrome on WebKit / Chromium).
-      Empty-string semantics preserved (`storeId=""` represents
-      "all stores", `locationId=""` represents "all locations",
-      `urgency=""` represents "all urgencies"); the Listbox's
-      first option (the "All …" entry) is rendered as the
-      default so an empty bound value still shows visible copy.
-    - Button.svelte for the preview / export / edit-filters actions.
-    - Alert.svelte for the error + success banners (replaces the
-      bespoke `.alert-error` / `.alert-success` divs).
-    - The DatePicker wrapping (own component) and the CategoryPicker
-      (own component) stay verbatim — PR 10 owns the DatePicker
-      restyle and PR 9 owns the result table.
-    - The `urgency radio group` mentioned in the PR 8b scope is the
-      urgency filter select in `custom` mode; the page has no plain
-      `<input type="radio">` controls to migrate.
+  Visual slice for the unified Caduxo artboard (design/caduxo-next/04):
+  page header rhythm, numbered surface-card sections, responsive four-card
+  report picker, three-column filter grid, metadata card, tinted result
+  table and soft semantic urgency pills. Every production data source,
+  filter binding, date picker, category picker, preview/export IPC call,
+  error/success/empty/loading state and localized string is preserved.
 
-  Result table migration (PR 9a):
-    - Table.svelte (zebra, stickyHeader, scrollable) hosts the
-      post-filter result rows; numeric columns use the `num`
-      utility from PR 1.
-    - EmptyState.svelte replaces the bespoke `.empty-state` block
-      when no rows match the active filters.
-    - The per-row urgency tinting (`.row-expired` / `.row-today` /
-      `.row-alert` / `.row-soon`) is preserved on the migrated
-      `<tr>` elements so the canonical Dashboard urgency UX
-      transfers verbatim. The `.urgency-badge` chip stays inline
-      (PR 9 does not migrate it to `Badge.svelte` — the page-level
-      styling is unique to Reports).
-
-  Tailwind classes referenced here (for the JIT scanner):
-    btn btn-primary btn-secondary btn-ghost btn-lg
-    alert alert-error alert-success alert-soft
-    table table-zebra table-pin-rows
-    overflow-x-auto
-    dropdown dropdown-content
-    flex items-center gap-2
+  Existing shared primitives used:
+    - Listbox.svelte for store / location / urgency closed-choice filters.
+    - DatePicker.svelte for the From/To ISO date inputs.
+    - CategoryPicker.svelte for multi-select categories (incl. uncategorized).
+    - Button.svelte for preview / edit-filters / export-PDF actions.
+    - Alert.svelte for error + export-success banners.
+    - Table.svelte for the post-filter preview rows; numeric cells use `num`.
+    - EmptyState.svelte when no lots match the active filters.
+    - Badge.svelte for the urgency pills (semantic soft/solid tones).
 -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -53,6 +27,7 @@
   import Table from "./ui/Table.svelte";
   import EmptyState from "./ui/EmptyState.svelte";
   import Icon from "./ui/Icon.svelte";
+  import Badge from "./ui/Badge.svelte";
   import {
     previewReport,
     exportReportPdfWithDialog,
@@ -325,6 +300,19 @@
     }
   }
 
+  function urgencySemantic(u: string): "error" | "warning" | "success" | "neutral" {
+    switch (u) {
+      case "expired":
+      case "today":
+        return "error";
+      case "alert_window":
+      case "next_30_days":
+        return "warning";
+      default:
+        return "neutral";
+    }
+  }
+
   function formatGeneratedAt(rfc3339: string): string {
     if (!rfc3339) return "";
     if (rfc3339.length >= 16 && rfc3339[10] === "T") {
@@ -365,15 +353,15 @@
   }
 </script>
 
-<div class="page">
-  <header class="page-header">
-    <h1>{$LL.reports.pageTitle()}</h1>
+<div class="page page-shell reports-page">
+  <header class="page-header page-shell-header">
+    <div class="heading-copy">
+      <p class="page-shell-eyebrow">{$LL.shell.navGroups.data()}</p>
+      <h1 class="page-shell-title">{$LL.reports.pageTitle()}</h1>
+    </div>
     {#if view === "preview" && preview}
-      <div class="page-header-actions">
+      <div class="page-header-actions page-shell-actions">
         <Button variant="ghost" size="sm" onclick={backToConfigure}>
-          {#snippet iconStart()}
-            <Icon name="pencil-square" size="sm" />
-          {/snippet}
           {$LL.reports.actions.editFilters()}
         </Button>
         <Button
@@ -392,230 +380,262 @@
     {/if}
   </header>
 
-  {#if errorMsg}
-    <Alert variant="error">{errorMsg}</Alert>
-  {/if}
-  {#if successMsg}
-    <Alert variant="success" role="status">{successMsg}</Alert>
+  {#if errorMsg || successMsg}
+    <div class="messages">
+      {#if errorMsg}
+        <Alert variant="error">{errorMsg}</Alert>
+      {/if}
+      {#if successMsg}
+        <Alert variant="success" role="status">{successMsg}</Alert>
+      {/if}
+    </div>
   {/if}
 
   {#if view === "configure"}
     <!-- ── Configure view ─────────────────────────────────────────── -->
-    <section class="panel">
-      <h2 class="panel-title">{$LL.reports.chooseReport()}</h2>
-      <div class="report-types">
-        {#each REPORT_TYPES as opt}
-          <button
-            type="button"
-            class="report-type"
-            class:selected={selectedReportType === opt.value}
-            on:click={() => (selectedReportType = opt.value)}
+    <div class="reports-config">
+      <section class="surface-card config-card" aria-labelledby="report-type-title">
+        <h2 id="report-type-title" class="config-card-title">{$LL.reports.chooseReport()}</h2>
+        <div class="report-types" role="group" aria-label={$LL.reports.chooseReport()}>
+          {#each REPORT_TYPES as opt}
+            <button
+              type="button"
+              class="report-type"
+              class:selected={selectedReportType === opt.value}
+              aria-pressed={selectedReportType === opt.value}
+              on:click={() => (selectedReportType = opt.value)}
+            >
+              <span class="report-type-label">{opt.label}</span>
+              <span class="report-type-desc">{opt.description}</span>
+            </button>
+          {/each}
+        </div>
+      </section>
+
+      <section class="surface-card config-card" aria-labelledby="report-filters-title">
+        <h2 id="report-filters-title" class="config-card-title">{$LL.reports.configureFilters()}</h2>
+        <div class="report-filters-grid">
+          <div class="report-filter-field">
+            <label class="report-filter-label" for="reports-store">{$LL.dashboard.store()}</label>
+            <Listbox
+              bind:value={storeId}
+              options={storeOptions}
+              size="md"
+              id="reports-store"
+            />
+          </div>
+
+          <div
+            class="report-filter-field"
+            class:is-disabled={!storeId || locations.length === 0}
           >
-            <span class="report-type-label">{opt.label}</span>
-            <span class="report-type-desc">{opt.description}</span>
-          </button>
-        {/each}
-      </div>
-    </section>
+            <label class="report-filter-label" for="reports-location">{$LL.dashboard.location()}</label>
+            <Listbox
+              bind:value={locationId}
+              options={locationOptions}
+              size="md"
+              id="reports-location"
+              disabled={!storeId || locations.length === 0}
+            />
+          </div>
 
-    <section class="panel">
-      <h2 class="panel-title">{$LL.reports.configureFilters()}</h2>
-      <div class="filters-grid">
-        <div class="filter-field">
-          <label class="filter-label" for="reports-store">{$LL.dashboard.store()}</label>
-          <Listbox
-            bind:value={storeId}
-            options={storeOptions}
+          <div class="report-filter-field">
+            <span class="report-filter-label">{$LL.dashboard.category()}</span>
+            <CategoryPicker
+              bind:value={categoryIds}
+              {categories}
+              includeUncategorized={true}
+            />
+          </div>
+
+          <div
+            class="report-filter-field"
+            class:is-disabled={selectedReportType !== "custom"}
+          >
+            <label class="report-filter-label" for="reports-urgency">{$LL.reports.fields.urgency()}</label>
+            <Listbox
+              bind:value={urgency}
+              options={URGENCY_OPTIONS}
+              size="md"
+              id="reports-urgency"
+              disabled={selectedReportType !== "custom"}
+            />
+          </div>
+
+          <div class="report-filter-field">
+            <label class="report-filter-label" for="reports-date-from">{$LL.reports.fields.dateFrom()}</label>
+            <DatePicker
+              bind:value={dateFrom}
+              id="reports-date-from"
+              ariaLabel={$LL.reports.fields.dateFrom()}
+              placeholder={$LL.reports.fields.datePlaceholder()}
+              clearable={true}
+              todayDate={todayIso()}
+            />
+          </div>
+
+          <div class="report-filter-field">
+            <label class="report-filter-label" for="reports-date-to">{$LL.reports.fields.dateTo()}</label>
+            <DatePicker
+              bind:value={dateTo}
+              id="reports-date-to"
+              ariaLabel={$LL.reports.fields.dateTo()}
+              placeholder={$LL.reports.fields.datePlaceholder()}
+              clearable={true}
+              todayDate={todayIso()}
+            />
+          </div>
+        </div>
+
+        <div class="report-actions-row">
+          <Button
+            variant="primary"
             size="md"
-            id="reports-store"
-          />
+            onclick={runPreview}
+            disabled={loading}
+            loading={loading}
+          >
+            {#snippet iconStart()}
+              <Icon name="eye" size="sm" />
+            {/snippet}
+            {loading ? $LL.reports.actions.generating() : $LL.reports.actions.preview()}
+          </Button>
         </div>
-
-        <div class="filter-field" class:disabled={!storeId || locations.length === 0}>
-          <label class="filter-label" for="reports-location">{$LL.dashboard.location()}</label>
-          <Listbox
-            bind:value={locationId}
-            options={locationOptions}
-            size="md"
-            id="reports-location"
-            disabled={!storeId || locations.length === 0}
-          />
-        </div>
-
-        <div class="filter-field">
-          <span class="filter-label">{$LL.dashboard.category()}</span>
-          <CategoryPicker
-            bind:value={categoryIds}
-            {categories}
-            includeUncategorized={true}
-          />
-        </div>
-
-        <div class="filter-field" class:disabled={selectedReportType !== "custom"}>
-          <label class="filter-label" for="reports-urgency">{$LL.reports.fields.urgency()}</label>
-          <Listbox
-            bind:value={urgency}
-            options={URGENCY_OPTIONS}
-            size="md"
-            id="reports-urgency"
-            disabled={selectedReportType !== "custom"}
-          />
-        </div>
-
-        <div class="filter-field">
-          <label class="filter-label" for="reports-date-from">{$LL.reports.fields.dateFrom()}</label>
-          <DatePicker
-            bind:value={dateFrom}
-            id="reports-date-from"
-            ariaLabel={$LL.reports.fields.dateFrom()}
-            placeholder={$LL.reports.fields.datePlaceholder()}
-            clearable={true}
-            todayDate={todayIso()}
-          />
-        </div>
-
-        <div class="filter-field">
-          <label class="filter-label" for="reports-date-to">{$LL.reports.fields.dateTo()}</label>
-          <DatePicker
-            bind:value={dateTo}
-            id="reports-date-to"
-            ariaLabel={$LL.reports.fields.dateTo()}
-            placeholder={$LL.reports.fields.datePlaceholder()}
-            clearable={true}
-            todayDate={todayIso()}
-          />
-        </div>
-      </div>
-    </section>
-
-    <div class="actions-row">
-      <Button
-        variant="primary"
-        size="lg"
-        onclick={runPreview}
-        disabled={loading}
-        loading={loading}
-      >
-        {#snippet iconStart()}
-          <Icon name="eye" size="sm" />
-        {/snippet}
-        {loading ? $LL.reports.actions.generating() : $LL.reports.actions.preview()}
-      </Button>
+      </section>
     </div>
   {:else if preview}
     <!-- ── Preview view ────────────────────────────────────────────── -->
-    <section class="panel report-meta-panel">
-      <h2 class="panel-title">
-        {reportTypeLabel(preview.metadata.report_type)}
-        <span class="muted">— {preview.metadata.description}</span>
-      </h2>
-      <dl class="meta-grid">
-        <dt>{$LL.reports.table.generatedAt()}</dt>
-        <dd>{formatGeneratedAt(preview.metadata.generated_at)}</dd>
-        <dt>{$LL.reports.table.rows()}</dt>
-        <dd><strong>{preview.metadata.row_count}</strong></dd>
-        <dt>{$LL.reports.table.filters()}</dt>
-        <dd class="meta-filters">{filterSummary(preview.metadata)}</dd>
-      </dl>
-    </section>
+    <div class="reports-preview">
+      <section class="surface-card report-meta-card" aria-labelledby="report-preview-title">
+        <h2 id="report-preview-title">
+          <span class="report-title-label">{reportTypeLabel(preview.metadata.report_type)}</span>
+          <span class="report-title-desc">— {preview.metadata.description}</span>
+        </h2>
+        <dl class="report-meta-grid">
+          <dt>{$LL.reports.table.generatedAt()}</dt>
+          <dd>{formatGeneratedAt(preview.metadata.generated_at)}</dd>
+          <dt>{$LL.reports.table.rows()}</dt>
+          <dd><strong>{preview.metadata.row_count}</strong></dd>
+          <dt>{$LL.reports.table.filters()}</dt>
+          <dd class="report-meta-filters">{filterSummary(preview.metadata)}</dd>
+        </dl>
+      </section>
 
-    {#if preview.lots.length === 0}
-      <EmptyState
-        title={$LL.reports.emptyState.noRowsMatch()}
-        body={$LL.reports.emptyState.adjustFilters()}
-        icon="search"
-      />
-    {:else}
-      <Table zebra stickyHeader scrollable aria-label={$LL.reports.table.reportRows()}>
-        {#snippet head()}
-          <tr>
-            <th>{$LL.reports.table.sku()}</th>
-            <th>{$LL.reports.table.description()}</th>
-            <th>{$LL.reports.table.storeLocation()}</th>
-            <th class="num">{$LL.reports.table.qty()}</th>
-            <th>{$LL.reports.table.expiry()}</th>
-            <th class="num">{$LL.reports.table.days()}</th>
-            <th>{$LL.reports.table.urgency()}</th>
-            <th>{$LL.reports.table.batch()}</th>
-          </tr>
-        {/snippet}
-        {#snippet body()}
-          {#each preview!.lots as lot (lot.lot_id)}
-            <tr class={urgencyClass(lot.urgency)}>
-              <td class="cell-sku">{lot.sku}</td>
-              <td class="cell-desc">{lot.description}</td>
-              <td class="cell-store">
-                {lot.store_name}
-                {#if lot.location_name}
-                  <span class="loc-name">/ {lot.location_name}</span>
-                {/if}
-              </td>
-              <td class="cell-qty num">{formatQty(lot.quantity)} {getUnitDisplayName(lot)}</td>
-              <td class="cell-date num">{formatDate(lot.expiry_date)}</td>
-              <td class="cell-days num">{formatDays(lot.days_remaining)}</td>
-              <td>
-                <span class="urgency-badge {urgencyClass(lot.urgency)}">
-                  {urgencyLabel(lot.urgency)}
-                </span>
-              </td>
-              <td class="cell-batch">{lot.batch_code ?? "—"}</td>
-            </tr>
-          {/each}
-        {/snippet}
-      </Table>
-    {/if}
+      {#if preview.lots.length === 0}
+        <div class="surface-card report-empty-card">
+          <EmptyState
+            title={$LL.reports.emptyState.noRowsMatch()}
+            body={$LL.reports.emptyState.adjustFilters()}
+            icon="search"
+          />
+        </div>
+      {:else}
+        <section
+          class="surface-card report-table-card"
+          aria-label={$LL.reports.table.reportRows()}
+        >
+          <Table stickyHeader scrollable aria-label={$LL.reports.table.reportRows()}>
+            {#snippet head()}
+              <tr>
+                <th>{$LL.reports.table.sku()}</th>
+                <th>{$LL.reports.table.description()}</th>
+                <th>{$LL.reports.table.storeLocation()}</th>
+                <th class="num">{$LL.reports.table.qty()}</th>
+                <th>{$LL.reports.table.expiry()}</th>
+                <th class="num">{$LL.reports.table.days()}</th>
+                <th>{$LL.reports.table.urgency()}</th>
+                <th>{$LL.reports.table.batch()}</th>
+              </tr>
+            {/snippet}
+            {#snippet body()}
+              {#each preview!.lots as lot (lot.lot_id)}
+                <tr class={urgencyClass(lot.urgency)} data-urgency={lot.urgency}>
+                  <td class="cell-sku">{lot.sku}</td>
+                  <td class="cell-desc">{lot.description}</td>
+                  <td class="cell-store">
+                    {lot.store_name}
+                    {#if lot.location_name}
+                      <span class="loc-name">/ {lot.location_name}</span>
+                    {/if}
+                  </td>
+                  <td class="cell-qty num">{formatQty(lot.quantity)} {getUnitDisplayName(lot)}</td>
+                  <td class="cell-date num">{formatDate(lot.expiry_date)}</td>
+                  <td class="cell-days num">{formatDays(lot.days_remaining)}</td>
+                  <td>
+                    <Badge semantic={urgencySemantic(lot.urgency)} size="sm" dot>
+                      {urgencyLabel(lot.urgency)}
+                    </Badge>
+                  </td>
+                  <td class="cell-batch">{lot.batch_code ?? "—"}</td>
+                </tr>
+              {/each}
+            {/snippet}
+          </Table>
+        </section>
+      {/if}
+    </div>
   {/if}
 </div>
 
 <style>
   .page {
-    padding: 24px 32px;
-    max-width: 1100px;
-    margin: 0 auto;
+    animation: page-in var(--duration-base) var(--ease-out-soft);
   }
 
-  .page-header {
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .page {
+      animation: none;
+    }
+  }
+
+  .heading-copy {
+    min-width: 0;
+  }
+
+  .messages {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    margin-bottom: 20px;
-  }
-
-  .page-header h1 {
-    margin: 0;
-    font-size: 1.5rem;
-  }
-
-  .page-header-actions {
-    display: flex;
+    flex-direction: column;
     gap: 8px;
+    margin-bottom: 14px;
   }
 
-  .panel {
-    background: var(--color-base-100);
-    border: 1px solid color-mix(in oklch, var(--color-base-300) 70%, transparent);
-    border-radius: 10px;
-    padding: 20px 24px;
-    margin-bottom: 16px;
+  .reports-config,
+  .reports-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
   }
 
-  .panel-title {
-    margin: 0 0 12px;
-    font-size: 1rem;
+  .config-card,
+  .report-meta-card {
+    padding: 16px;
+  }
+
+  .config-card-title {
+    margin: 0;
+    font-size: 0.9375rem;
+    line-height: 1.35;
+    font-weight: 700;
     color: var(--color-base-content);
   }
 
-  .muted {
-    color: var(--color-secondary);
-    font-weight: 400;
-  }
-
-  /* ── Report type cards ────────────────────────────────────────────── */
+  /* ── Report type cards ─────────────────────────────────────────── */
   .report-types {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 10px;
+    margin-top: 12px;
   }
 
   .report-type {
@@ -623,96 +643,205 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 4px;
+    min-width: 0;
     padding: 12px 14px;
-    border: 1px solid color-mix(in oklch, var(--color-base-300) 80%, transparent);
-    border-radius: 8px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
     background: var(--color-base-100);
-    cursor: pointer;
-    text-align: left;
-    font-family: inherit;
-    transition: border-color 0.12s, background 0.12s;
     color: var(--color-base-content);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      border-color var(--duration-fast) var(--ease-out-soft),
+      background-color var(--duration-fast) var(--ease-out-soft);
   }
 
   .report-type:hover {
-    background: color-mix(in oklch, var(--color-base-200) 80%, transparent);
-    border-color: color-mix(in oklch, var(--color-base-300) 90%, transparent);
+    background: var(--color-base-200);
+  }
+
+  .report-type:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
   }
 
   .report-type.selected {
-    background: color-mix(in oklch, var(--color-primary) 8%, transparent);
     border-color: var(--color-primary);
+    background: var(--app-soft-primary);
+    box-shadow: inset 0 0 0 1px var(--color-primary);
   }
 
   .report-type-label {
+    font-size: 0.875rem;
     font-weight: 600;
-    font-size: 0.9rem;
     color: var(--color-base-content);
   }
 
   .report-type-desc {
-    font-size: 0.78rem;
-    color: var(--color-secondary);
+    font-size: 0.75rem;
     line-height: 1.4;
+    color: var(--app-muted);
   }
 
-  /* ── Filters ──────────────────────────────────────────────────────── */
-  .filters-grid {
+  /* ── Filters ───────────────────────────────────────────────────── */
+  .report-filters-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px 14px;
+    margin-top: 12px;
   }
 
-  .filter-field {
+  .report-filter-field {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
   }
 
-  .filter-label {
-    font-size: 0.78rem;
-    font-weight: 500;
+  .report-filter-label {
+    font-size: 0.75rem;
+    font-weight: 600;
     color: var(--color-base-content);
   }
 
-  .filter-field.disabled .filter-label {
-    color: color-mix(in oklch, var(--color-base-content) 40%, transparent);
+  .report-filter-field.is-disabled .report-filter-label {
+    color: var(--app-muted-65);
   }
 
-  .actions-row {
+  .report-filter-field :global(.lb-trigger:disabled) {
+    opacity: 0.6;
+    cursor: not-allowed;
+    background: var(--color-base-200);
+  }
+
+  .report-filter-field :global(.dp-root),
+  .report-filter-field :global(.cp-root) {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .report-filter-field :global(.dp-trigger input[type="text"]) {
+    width: 100%;
+    min-height: 38px;
+    border-color: var(--app-field-line);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    transition:
+      border-color var(--duration-fast) var(--ease-out-soft),
+      box-shadow var(--duration-fast) var(--ease-out-soft);
+  }
+
+  .report-filter-field :global(.dp-trigger input[type="text"]::placeholder) {
+    color: var(--app-muted-65);
+    opacity: 1;
+  }
+
+  .report-filter-field :global(.dp-trigger input[type="text"]:focus:not(.dp-invalid)) {
+    border-color: var(--color-primary);
+    box-shadow: var(--app-shadow-focus);
+  }
+
+  .report-filter-field :global(.cp-trigger) {
+    min-height: 38px;
+    border-color: var(--app-field-line);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    transition:
+      border-color var(--duration-fast) var(--ease-out-soft),
+      box-shadow var(--duration-fast) var(--ease-out-soft);
+  }
+
+  .report-actions-row {
     display: flex;
     justify-content: flex-end;
-    gap: 10px;
-    margin-top: 8px;
+    gap: 8px;
+    margin-top: 12px;
   }
 
   /* ── Meta panel ───────────────────────────────────────────────────── */
-  .report-meta-panel {
-    background: color-mix(in oklch, var(--color-base-200) 70%, transparent);
-  }
-
-  .meta-grid {
-    display: grid;
-    grid-template-columns: 110px 1fr;
-    gap: 4px 12px;
+  .report-meta-card h2 {
     margin: 0;
-  }
-
-  .meta-grid dt {
-    font-size: 0.78rem;
-    color: var(--color-secondary);
-    font-weight: 500;
-  }
-
-  .meta-grid dd {
-    margin: 0;
-    font-size: 0.85rem;
+    font-size: 1.0625rem;
+    line-height: 1.35;
     color: var(--color-base-content);
   }
 
-  .meta-filters {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.78rem;
+  .report-title-label {
+    font-weight: 700;
+  }
+
+  .report-title-desc {
+    color: var(--app-muted);
+    font-weight: 500;
+  }
+
+  .report-meta-grid {
+    display: grid;
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: 6px 12px;
+    margin: 10px 0 0;
+    font-size: 0.8125rem;
+  }
+
+  .report-meta-grid dt {
+    color: var(--app-muted);
+    font-size: 0.75rem;
+  }
+
+  .report-meta-grid dd {
+    margin: 0;
+    min-width: 0;
+  }
+
+  .report-meta-filters {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    overflow-wrap: anywhere;
+  }
+
+  /* ── Result table ──────────────────────────────────────────────── */
+  .report-table-card {
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .report-table-card :global(.cx-table) {
+    width: 100%;
+    font-size: 0.75rem;
+  }
+
+  .report-table-card :global(.cx-table th),
+  .report-table-card :global(.cx-table td) {
+    padding: 8px 9px;
+    border-bottom: 1px solid var(--app-line);
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  .report-table-card :global(.cx-table thead th) {
+    background: var(--color-base-200);
+    color: var(--app-muted);
+    font-size: 0.625rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .report-table-card :global(.cx-table tbody tr:last-child td) {
+    border-bottom: 0;
+  }
+
+  .report-table-card :global(.cx-table .num) {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .cell-sku {
+    font-weight: 600;
+    white-space: nowrap;
   }
 
   .cell-desc {
@@ -727,15 +856,11 @@
   }
 
   .loc-name {
-    color: color-mix(in oklch, var(--color-base-content) 50%, transparent);
-    font-size: 0.78rem;
+    color: var(--app-muted);
+    font-size: 0.75rem;
   }
 
-  .cell-qty {
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-
+  .cell-qty,
   .cell-date {
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
@@ -746,76 +871,76 @@
   }
 
   .cell-batch {
-    color: color-mix(in oklch, var(--color-base-content) 50%, transparent);
-    font-size: 0.8rem;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
   }
 
-  /* ── Urgency colours ──────────────────────────────────────────────── */
+  /* ── Urgency row tints ─────────────────────────────────────────── */
   .row-expired td {
-    background: color-mix(in oklch, var(--color-error) 8%, transparent);
+    background: color-mix(in srgb, var(--color-error) 12%, var(--color-base-100));
   }
 
   .row-expired:hover td {
-    background: color-mix(in oklch, var(--color-error) 14%, transparent);
+    background: color-mix(in srgb, var(--color-error) 18%, var(--color-base-100));
   }
 
   .row-today td {
-    background: color-mix(in oklch, var(--color-warning) 14%, transparent);
+    background: color-mix(in srgb, var(--color-warning) 18%, var(--color-base-100));
   }
 
   .row-today:hover td {
-    background: color-mix(in oklch, var(--color-warning) 20%, transparent);
+    background: color-mix(in srgb, var(--color-warning) 24%, var(--color-base-100));
   }
 
   .row-alert td {
-    background: color-mix(in oklch, var(--color-info) 8%, transparent);
+    background: color-mix(in srgb, var(--color-info) 16%, var(--color-base-100));
   }
 
   .row-alert:hover td {
-    background: color-mix(in oklch, var(--color-info) 14%, transparent);
+    background: color-mix(in srgb, var(--color-info) 22%, var(--color-base-100));
   }
 
   .row-soon td {
-    background: color-mix(in oklch, var(--color-secondary) 10%, transparent);
+    background: color-mix(in srgb, var(--color-primary) 10%, var(--color-base-100));
   }
 
   .row-soon:hover td {
-    background: color-mix(in oklch, var(--color-secondary) 16%, transparent);
+    background: color-mix(in srgb, var(--color-primary) 14%, var(--color-base-100));
   }
 
-  .urgency-badge {
-    display: inline-block;
-    padding: 2px 8px;
-    border-radius: 10px;
-    font-size: 0.74rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    white-space: nowrap;
+  .row-normal td {
+    background: var(--color-base-100);
   }
 
-  .urgency-badge.row-expired {
-    background: color-mix(in oklch, var(--color-error) 18%, transparent);
-    color: var(--color-error);
+  .row-normal:hover td {
+    background: var(--color-base-200);
   }
 
-  .urgency-badge.row-today {
-    background: color-mix(in oklch, var(--color-warning) 22%, transparent);
-    color: var(--color-warning);
+  .report-empty-card {
+    border: 1px dashed var(--app-field-line);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
   }
 
-  .urgency-badge.row-alert {
-    background: color-mix(in oklch, var(--color-info) 18%, transparent);
-    color: var(--color-info);
+  @media (max-width: 1180px) {
+    .report-types {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .report-filters-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
-  .urgency-badge.row-soon {
-    background: color-mix(in oklch, var(--color-secondary) 18%, transparent);
-    color: var(--color-secondary);
-  }
+  @media (max-width: 760px) {
+    .report-types,
+    .report-filters-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
 
-  .urgency-badge.row-normal {
-    background: color-mix(in oklch, var(--color-base-300) 50%, transparent);
-    color: var(--color-secondary);
+    .report-meta-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>
