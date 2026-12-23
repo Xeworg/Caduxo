@@ -1199,6 +1199,15 @@
     background: var(--color-base-100);
   }
 
+  /* The expiry table needs more width than the shared 1200px page-shell
+     cap so every column, the Actions header, and both row controls fit at
+     desktop widths. Keep this Dashboard-scoped cap stable across loading,
+     empty, and populated states so the layout does not shift; narrower
+     windows keep the table's local horizontal scroll. */
+  .dashboard.page-shell {
+    max-width: 1440px;
+  }
+
   .queue-card :global(.cx-table) {
     width: 100%;
     margin: 0;
