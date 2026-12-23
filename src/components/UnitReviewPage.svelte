@@ -42,7 +42,9 @@
   $: successFn = actionResult && actionResult.updated_count === 1
     ? $LL.unitReview.productsUpdated_singular
     : $LL.unitReview.productsUpdated_plural;
-  $: successMessage = successFn ? successFn({ count: actionResult!.updated_count }) : "";
+  $: successMessage = actionResult
+    ? successFn({ count: actionResult.updated_count })
+    : "";
   $: assignedUnitMsg = actionResult?.assigned_unit
     ? $LL.unitReview.unitAssigned({ name: actionResult.assigned_unit.display_name })
     : "";
@@ -138,7 +140,7 @@
   {#if loading}
     <p class="loading">{$LL.common.loading()}</p>
   {:else if groups.length === 0}
-    <div class="empty-state">
+    <div class="empty-state surface-card">
       <p>{$LL.unitReview.allRecognized()}</p>
       <Button variant="primary" onclick={onDone}>
         {$LL.unitReview.backToDashboard()}
@@ -148,7 +150,7 @@
     <div class="group-list">
       {#each groups as group (group.raw_value)}
         {@const inProgress = actionInProgress === group.raw_value}
-        <div class="group-card" class:disabled={inProgress}>
+        <div class="group-card surface-card" class:disabled={inProgress}>
           <div class="group-header">
             <span class="raw-value">"{group.raw_value}"</span>
             <Badge semantic="neutral" size="sm">
@@ -265,120 +267,157 @@
 
 <style>
   .review-page {
-    max-width: 720px;
-    margin: 0 auto;
-    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 100%;
+    max-width: 960px;
+    margin: 0;
+    padding: 0;
+  }
+
+  .review-page > :global(.btn) {
+    align-self: flex-start;
   }
 
   .review-header {
-    margin-bottom: 20px;
+    margin: 0;
   }
 
   .review-header h2 {
-    margin: 0 0 6px;
-    font-size: 1.2rem;
+    margin: 0 0 2px;
+    color: var(--color-base-content);
+    font-size: 1.375rem;
+    line-height: 1.25;
+    font-weight: 700;
   }
 
   .subtitle {
     margin: 0;
-    color: color-mix(in oklch, var(--color-base-content) 60%, transparent);
-    font-size: 0.9rem;
+    color: var(--app-muted);
+    font-size: 0.8125rem;
+    line-height: 1.45;
   }
 
-  /* The error / success banners are rendered via the `Alert.svelte`
-     primitive so the bespoke `.alert-error` / `.alert-success` styling
-     rules are intentionally omitted — DaisyUI `alert-{variant} alert-soft`
-     provides the same visual contract. */
-
   .loading {
-    color: color-mix(in oklch, var(--color-base-content) 60%, transparent);
+    margin: 0;
+    color: var(--app-muted);
+    font-size: 0.8125rem;
     font-style: italic;
   }
 
   .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 32px 20px;
     text-align: center;
-    padding: 40px 20px;
     color: var(--color-base-content);
   }
 
   .empty-state p {
-    margin-bottom: 16px;
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
   }
 
   .group-list {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
   }
 
   .group-card {
-    border: 1px solid var(--color-base-200);
-    border-radius: 8px;
-    padding: 14px;
-    background: var(--color-base-100);
-    transition: opacity 0.2s;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px;
+    transition: opacity var(--duration-base) var(--ease-out-soft);
   }
 
   .group-card.disabled {
-    opacity: 0.6;
+    opacity: 0.65;
     pointer-events: none;
   }
 
   .group-header {
     display: flex;
-    align-items: baseline;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
     gap: 10px;
-    margin-bottom: 10px;
+    margin: 0;
   }
 
   .raw-value {
-    font-weight: 600;
-    font-size: 1rem;
     color: var(--color-base-content);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
   }
 
   .action-row {
     display: flex;
-    gap: 8px;
     flex-wrap: wrap;
     align-items: flex-start;
+    gap: 8px;
   }
 
-  /* The collapse-arrow wrapper inherits DaisyUI's collapse border + arrow
-     indicator. The preset list and custom-unit form live inside
-     `.collapse-content` so the legacy `.dropdown-panel` / `.custom-panel`
-     absolute-positioning hacks are no longer needed. The preset / custom
-     dropdown classes stay so consumers can target specific overrides
-     without having to re-derive the DaisyUI class list. */
   .preset-dropdown,
   .custom-form {
-    flex: 1;
-    min-width: 240px;
+    flex: 1 1 240px;
+    min-width: 220px;
+    overflow: hidden;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+  }
+
+  .preset-dropdown > summary,
+  .custom-form > summary {
+    padding: 9px 32px 9px 12px;
+    color: var(--color-base-content);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .preset-dropdown > summary:hover,
+  .custom-form > summary:hover {
+    background: var(--color-base-200);
+  }
+
+  .preset-dropdown > .collapse-content,
+  .custom-form > .collapse-content {
+    padding: 0 12px 10px;
   }
 
   .dropdown-hint {
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: color-mix(in oklch, var(--color-base-content) 50%, transparent);
-    margin: 4px 0 2px;
+    margin: 8px 0 4px;
+    color: var(--app-muted);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
   }
 
   .dropdown-item {
     display: block;
     width: 100%;
-    text-align: left;
-    padding: 6px 8px;
-    border: none;
-    background: none;
-    cursor: pointer;
-    border-radius: 4px;
-    font-size: 0.85rem;
+    padding: 7px 9px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
     color: var(--color-base-content);
+    font-size: 0.8125rem;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-out-soft);
   }
 
   .dropdown-item:hover:not(:disabled) {
-    background: var(--color-base-200);
+    background: var(--app-soft-primary);
   }
 
   .dropdown-item:disabled {
@@ -388,15 +427,20 @@
 
   .kind-radios {
     display: flex;
-    gap: 10px;
+    gap: 12px;
+    margin-top: 8px;
   }
 
   .radio-label {
     display: flex;
     align-items: center;
-    gap: 4px;
-    font-size: 0.85rem;
-    cursor: pointer;
+    gap: 6px;
     color: var(--color-base-content);
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+
+  .radio-label input {
+    accent-color: var(--color-primary);
   }
 </style>

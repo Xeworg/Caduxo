@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import {
     unitAuditBannerState,
     dismissUnitAuditBanner,
@@ -50,6 +51,10 @@
   export async function init() {
     await refresh();
   }
+
+  onMount(() => {
+    void init();
+  });
 </script>
 
 {#if !loading && showBanner}
@@ -80,30 +85,32 @@
 {/if}
 
 <style>
-  /* Themed banner — uses `--color-warning` + `color-mix` so the surface
-     adapts to `caduxo-light` and `dark` without bespoke light-hex
-     overrides (PR 13 cleanup). */
+  /* Themed audit banner — derived from semantic tokens so every
+     registered theme keeps AA contrast on the soft warning tint. */
   .unit-banner {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
-    background: color-mix(in oklch, var(--color-warning) 12%, transparent);
-    border: 1px solid color-mix(in oklch, var(--color-warning) 40%, transparent);
-    border-radius: 8px;
-    padding: 10px 14px;
-    font-size: 0.9rem;
-    color: color-mix(in oklch, var(--color-warning) 80%, var(--color-base-content));
-    margin-bottom: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--color-base-300);
+    border-left: 4px solid var(--color-warning);
+    border-radius: var(--radius-field);
+    background: var(--app-soft-warning);
+    color: var(--color-base-content);
+    font-size: 0.8125rem;
+    line-height: 1.45;
   }
 
   .banner-icon {
-    font-size: 1rem;
     display: inline-flex;
     align-items: center;
+    flex: none;
     color: color-mix(in oklch, var(--color-warning) 70%, var(--color-base-content));
   }
 
   .banner-text {
     flex: 1;
+    min-width: 0;
   }
 </style>

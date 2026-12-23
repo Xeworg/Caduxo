@@ -489,13 +489,21 @@
   makes this forward-reference safe.
 
 <!-- Dashboard layout -->
-<div class="dashboard">
+<div class="dashboard page-shell">
 
   <!-- ── Header ─────────────────────────────────────────────────────────── -->
   <header class="dash-header">
-    <div class="dash-title-row">
-      <h2>{$LL.dashboard.pageTitle()}</h2>
-      <div class="dash-title-actions">
+    <div class="dash-title-row page-shell-header">
+      <div class="dash-heading">
+        <p class="page-shell-eyebrow">
+          {$LL.dashboard.pageTitle()} · {selectedStoreId ? (stores.find((s) => s.id === selectedStoreId)?.name ?? $LL.dashboard.store()) : $LL.dashboard.allStores()}
+        </p>
+        <h2 class="page-shell-title">{$LL.dashboard.pageTitle()}</h2>
+        <p class="page-shell-subtitle dash-subtitle">
+          {$LL.dashboard.urgencyCard.expired()}: {counts.expired} · {$LL.dashboard.urgencyCard.today()}: {counts.today} · {$LL.dashboard.urgencyCard.alertWindow()}: {counts.alert_window} · {$LL.dashboard.urgencyCard.next30Days()}: {counts.next_30_days}
+        </p>
+      </div>
+      <div class="dash-title-actions page-shell-actions">
         <Tooltip text={$LL.dashboard.actions.exportCsvTitle()} position="bottom">
           <Button
             variant="secondary"
@@ -529,10 +537,24 @@
         {/if}
       </div>
     </div>
+  </header>
 
-    <!-- Always-visible scan/search input. The inline spinner inside
-         ScanSearchBox still uses the legacy spinner class — that
-         component is out of PR 6 scope (see apply-progress). -->
+  <!-- Unit audit banner (appears when unrecognized units exist) -->
+  {#if !showUnitReview}
+    <UnitReviewBanner
+      onReview={() => {
+        showUnitReview = true;
+      }}
+    />
+  {:else}
+    <UnitReviewPage onDone={() => {
+      showUnitReview = false;
+      loadDashboard();
+    }} />
+  {/if}
+
+  <!-- Always-visible scan/search input + store / location / category filters -->
+  <div class="dash-toolbar">
     <div class="scan-row">
       <ScanSearchBox
         placeholder={$LL.scan.placeholder()}
@@ -541,24 +563,9 @@
       />
     </div>
 
-    <!-- Unit audit banner (appears when unrecognized units exist) -->
-    {#if !showUnitReview}
-      <UnitReviewBanner
-        onReview={() => {
-          showUnitReview = true;
-        }}
-      />
-    {:else}
-      <UnitReviewPage onDone={() => {
-        showUnitReview = false;
-        loadDashboard();
-      }} />
-    {/if}
-
-    <!-- Store / location filter -->
     <div class="filter-row">
       <label class="filter-row-label">
-        {$LL.dashboard.store()}:
+        <span class="filter-label-text">{$LL.dashboard.store()}:</span>
         <Listbox
           value={storeFilterValue}
           options={storeFilterOptions}
@@ -570,7 +577,7 @@
 
       {#if selectedStoreId && locations.length > 0}
         <label class="filter-row-label">
-          {$LL.dashboard.location()}:
+          <span class="filter-label-text">{$LL.dashboard.location()}:</span>
           <Listbox
             value={locationFilterValue}
             options={locationFilterOptions}
@@ -581,46 +588,49 @@
         </label>
       {/if}
 
-      <CategoryPicker
-        bind:value={categoryIds}
-        {categories}
-        includeUncategorized={true}
-      />
+      <div class="filter-row-label filter-category">
+        <span class="filter-label-text">{$LL.dashboard.category()}:</span>
+        <CategoryPicker
+          bind:value={categoryIds}
+          {categories}
+          includeUncategorized={true}
+        />
+      </div>
     </div>
-  </header>
+  </div>
 
   <!-- ── Urgency cards ────────────────────────────────────────────────────── -->
   <section
-    class="stats stats-vertical lg:stats-horizontal shadow w-full overflow-hidden border-base-300"
+    class="stats dash-urgency"
     aria-label={$LL.dashboard.aria.urgencySummary()}
   >
-    <div class="stat border-t-4 border-error">
-      <div class="stat-figure">
-        <Badge semantic="error" dot size="md" />
+    <div class="stat urgency-expired">
+      <div class="stat-figure" aria-hidden="true">
+        <span class="urgency-dot"></span>
       </div>
       <div class="stat-title">{$LL.dashboard.urgencyCard.expired()}</div>
-      <div class="stat-value text-error">{counts.expired}</div>
+      <div class="stat-value">{counts.expired}</div>
     </div>
-    <div class="stat border-t-4 border-warning">
-      <div class="stat-figure">
-        <Badge semantic="warning" dot size="md" />
+    <div class="stat urgency-today">
+      <div class="stat-figure" aria-hidden="true">
+        <span class="urgency-dot"></span>
       </div>
       <div class="stat-title">{$LL.dashboard.urgencyCard.today()}</div>
-      <div class="stat-value text-warning">{counts.today}</div>
+      <div class="stat-value">{counts.today}</div>
     </div>
-    <div class="stat border-t-4 border-info">
-      <div class="stat-figure">
-        <Badge semantic="info" dot size="md" />
+    <div class="stat urgency-alert">
+      <div class="stat-figure" aria-hidden="true">
+        <span class="urgency-dot"></span>
       </div>
       <div class="stat-title">{$LL.dashboard.urgencyCard.alertWindow()}</div>
-      <div class="stat-value text-info">{counts.alert_window}</div>
+      <div class="stat-value">{counts.alert_window}</div>
     </div>
-    <div class="stat border-t-4 border-success">
-      <div class="stat-figure">
-        <Badge semantic="success" dot size="md" />
+    <div class="stat urgency-next">
+      <div class="stat-figure" aria-hidden="true">
+        <span class="urgency-dot"></span>
       </div>
       <div class="stat-title">{$LL.dashboard.urgencyCard.next30Days()}</div>
-      <div class="stat-value text-success">{counts.next_30_days}</div>
+      <div class="stat-value">{counts.next_30_days}</div>
     </div>
   </section>
 
@@ -630,8 +640,9 @@
       {@const isActive = activePreset === preset}
       <button
         type="button"
-        class="btn btn-ghost btn-sm motion-reduce:transition-none"
+        class="btn btn-ghost btn-sm preset-chip motion-reduce:transition-none"
         class:btn-active={isActive}
+        class:preset-active={isActive}
         aria-pressed={isActive}
         onclick={() => (activePreset = preset)}
       >
@@ -652,9 +663,14 @@
     </Alert>
   {/if}
 
-  <!-- ── Lot table ──────────────────────────────────────────────────────── -->
+  <!-- ── Lot queue ──────────────────────────────────────────────────────── -->
   {#if loading}
-    <div role="region" aria-label={$LL.dashboard.aria.lotTable()} aria-busy="true">
+    <div
+      class="queue-card surface-card"
+      role="region"
+      aria-label={$LL.dashboard.aria.lotTable()}
+      aria-busy="true"
+    >
       <Table zebra stickyHeader scrollable aria-label={$LL.dashboard.aria.lotTable()}>
         {#snippet head()}
           {@render lotTableHead()}
@@ -669,74 +685,80 @@
       </Table>
     </div>
   {:else if lots.length === 0}
-    <EmptyState
-      title={$LL.dashboard.emptyState.title()}
-      body={$LL.dashboard.emptyState.subtitle()}
-      icon="inbox"
-    >
-      {#snippet actions()}
-        <Button variant="link" onclick={clearAllFilters}>
-          {$LL.dashboard.actions.clearFilters()}
-        </Button>
-      {/snippet}
-    </EmptyState>
+    <div class="queue-card surface-card queue-empty">
+      <EmptyState
+        title={$LL.dashboard.emptyState.title()}
+        body={$LL.dashboard.emptyState.subtitle()}
+        icon="inbox"
+      >
+        {#snippet actions()}
+          <Button variant="link" onclick={clearAllFilters}>
+            {$LL.dashboard.actions.clearFilters()}
+          </Button>
+        {/snippet}
+      </EmptyState>
+    </div>
   {:else}
-    <Table zebra stickyHeader scrollable aria-label={$LL.dashboard.aria.lotTable()}>
-      {#snippet head()}
-        {@render lotTableHead()}
-      {/snippet}
-      {#snippet body()}
-        {#each lots as lot (lot.lot_id)}
-          <tr class:row-expired={lot.urgency === "expired"} class:row-today={lot.urgency === "today"}>
-            <td class="cell-sku">{lot.sku}</td>
-            <td class="cell-desc">{lot.description}</td>
-            <td class="cell-store">
-              {lot.store_name}
-              {#if lot.location_name}
-                <span class="loc-name">/ {lot.location_name}</span>
-              {/if}
-            </td>
-            <td class="cell-qty num">{lot.quantity} {getUnitDisplayName(lot)}</td>
-            <td class="cell-date num">{formatDate(lot.expiry_date)}</td>
-            <td class="cell-days num" class:days-negative={lot.days_remaining < 0}>
-              {lot.days_remaining >= 0 ? lot.days_remaining : $LL.pdf.daysAgo({ n: Math.abs(lot.days_remaining) })}
-            </td>
-            <td>
-              <Badge urgency={toBadgeUrgency(lot.urgency)} size="sm">
-                {urgencyLabel(lot.urgency)}
-              </Badge>
-            </td>
-            <td class="cell-batch">{lot.batch_code ?? "—"}</td>
-            <td class="cell-actions">
-              <Tooltip text={$LL.dashboard.viewProductAndMovements()}>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onclick={() => viewProduct(lot, lot.lot_id)}
-                  aria-label={$LL.dashboard.viewProductAndMovements()}
-                >
-                  {#snippet iconStart()}
-                    <Icon name="arrow-down-tray" size="sm" />
-                  {/snippet}
-                </Button>
-              </Tooltip>
-              <Tooltip text={$LL.dashboard.openInScanner()}>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onclick={() => openInScanner(lot)}
-                  aria-label={$LL.dashboard.openInScanner()}
-                >
-                  {#snippet iconStart()}
-                    <Icon name="arrow-right-on-rectangle" size="sm" />
-                  {/snippet}
-                </Button>
-              </Tooltip>
-            </td>
-          </tr>
-        {/each}
-      {/snippet}
-    </Table>
+    <div class="queue-card surface-card">
+      <Table zebra stickyHeader scrollable aria-label={$LL.dashboard.aria.lotTable()}>
+        {#snippet head()}
+          {@render lotTableHead()}
+        {/snippet}
+        {#snippet body()}
+          {#each lots as lot (lot.lot_id)}
+            <tr class:row-expired={lot.urgency === "expired"} class:row-today={lot.urgency === "today"}>
+              <td class="cell-sku">{lot.sku}</td>
+              <td class="cell-desc">{lot.description}</td>
+              <td class="cell-store">
+                {lot.store_name}
+                {#if lot.location_name}
+                  <span class="loc-name">/ {lot.location_name}</span>
+                {/if}
+              </td>
+              <td class="cell-qty num">{lot.quantity} {getUnitDisplayName(lot)}</td>
+              <td class="cell-date num">{formatDate(lot.expiry_date)}</td>
+              <td class="cell-days num" class:days-negative={lot.days_remaining < 0}>
+                {lot.days_remaining >= 0 ? lot.days_remaining : $LL.pdf.daysAgo({ n: Math.abs(lot.days_remaining) })}
+              </td>
+              <td>
+                <Badge urgency={toBadgeUrgency(lot.urgency)} size="sm" dot>
+                  {urgencyLabel(lot.urgency)}
+                </Badge>
+              </td>
+              <td class="cell-batch">{lot.batch_code ?? "—"}</td>
+              <td class="cell-actions">
+                <div class="cell-actions-wrap">
+                  <Tooltip text={$LL.dashboard.viewProductAndMovements()} position="left">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onclick={() => viewProduct(lot, lot.lot_id)}
+                      aria-label={$LL.dashboard.viewProductAndMovements()}
+                    >
+                      {#snippet iconStart()}
+                        <Icon name="arrow-down-tray" size="sm" />
+                      {/snippet}
+                    </Button>
+                  </Tooltip>
+                  <Tooltip text={$LL.dashboard.openInScanner()} position="left">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onclick={() => openInScanner(lot)}
+                      aria-label={$LL.dashboard.openInScanner()}
+                    >
+                      {#snippet iconStart()}
+                        <Icon name="arrow-right-on-rectangle" size="sm" />
+                      {/snippet}
+                    </Button>
+                  </Tooltip>
+                </div>
+              </td>
+            </tr>
+          {/each}
+        {/snippet}
+      </Table>
+    </div>
   {/if}
 </div>
 
@@ -752,7 +774,10 @@
 >
   {#snippet children()}
     <header class="dialog-header">
-      <h3>{$LL.products.pageTitle()}</h3>
+      <div class="dialog-heading">
+        <p class="dialog-eyebrow">{$LL.dashboard.detail()}</p>
+        <h3>{$LL.products.pageTitle()}</h3>
+      </div>
     </header>
 
     <div class="dialog-body">
@@ -776,7 +801,7 @@
             {/if}
           </dd>
           {#if detailProduct.barcodes.length > 0}
-            <dt>{$LL.dashboard.barcode}s</dt>
+            <dt>{$LL.dashboard.barcode()}</dt>
             <dd>
               {#each detailProduct.barcodes as bc}
                 <span class="barcode-chip" class:primary={bc.is_primary}>
@@ -788,7 +813,7 @@
         </dl>
 
         <!-- ── Expiry lots + per-lot movement history ───────────────────── -->
-        <section class="lots-section" aria-label={$LL.dashboard.aria.expiryLots()}>
+        <section class="lots-section surface-card" aria-label={$LL.dashboard.aria.expiryLots()}>
           <div class="lots-section-header">
             <h4>{$LL.dashboard.expiryLots()}</h4>
             {#if detailLotsLoading}
@@ -872,7 +897,10 @@
 >
   {#snippet children()}
     <header class="dialog-header">
-      <h3>{$LL.products.createProduct()}</h3>
+      <div class="dialog-heading">
+        <p class="dialog-eyebrow">{$LL.dashboard.pageTitle()}</p>
+        <h3>{$LL.products.createProduct()}</h3>
+      </div>
     </header>
 
     <div class="dialog-body">
@@ -897,30 +925,29 @@
 <style>
   /* ── Layout ────────────────────────────────────────────────────────────── */
   .dashboard {
-    padding: 24px 32px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    min-height: calc(100vh - 48px);
+    gap: 14px;
+    min-height: 0;
   }
 
   /* ── Header ────────────────────────────────────────────────────────────── */
   .dash-header {
     display: flex;
     flex-direction: column;
-    gap: 8px;
   }
 
   .dash-title-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
+    margin-bottom: 0;
+    align-items: flex-end;
   }
 
-  .dash-title-row h2 {
-    margin: 0;
-    font-size: 1.2rem;
-    color: var(--color-base-content);
+  .dash-heading {
+    min-width: 0;
+  }
+
+  .dash-subtitle {
+    font-variant-numeric: tabular-nums;
   }
 
   .dash-title-actions {
@@ -930,60 +957,287 @@
     margin-left: auto;
   }
 
-  /* ── Scan input row ───────────────────────────────────────────────────── */
-  .scan-row {
-    margin-top: 4px;
-  }
-
   .store-chip {
-    background: color-mix(in oklch, var(--color-primary) 6%, transparent);
-    border: 1px solid color-mix(in oklch, var(--color-primary) 25%, transparent);
-    border-radius: 12px;
-    padding: 2px 10px;
-    font-size: 0.78rem;
-    color: var(--color-primary);
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
+    min-height: 32px;
+    padding: 2px 5px 2px 10px;
+    border: 1px solid color-mix(in oklch, var(--color-primary) 30%, transparent);
+    border-radius: 9999px;
+    background: var(--app-soft-primary);
+    color: var(--color-base-content);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+
+  .store-chip :global(.btn) {
+    width: 22px;
+    height: 22px;
+    min-height: 22px;
+    padding: 0;
   }
 
   .store-chip-all {
-    background: var(--color-base-200);
+    padding: 2px 10px;
     border-color: var(--color-base-300);
-    color: color-mix(in oklch, var(--color-base-content) 65%, transparent);
+    background: var(--color-base-200);
+    color: var(--app-muted-65);
+  }
+
+  /* ── Scan + filter toolbar ────────────────────────────────────────────── */
+  .dash-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px 14px;
+  }
+
+  .scan-row {
+    flex: 1 1 300px;
+    min-width: 230px;
+    max-width: 520px;
   }
 
   .filter-row {
     display: flex;
-    gap: 16px;
-    align-items: center;
+    flex: 2 1 480px;
+    min-width: 0;
+    align-items: flex-end;
     flex-wrap: wrap;
+    gap: 10px 12px;
   }
 
   .filter-row-label {
     display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.85rem;
-    color: color-mix(in oklch, var(--color-base-content) 75%, transparent);
+    flex: 1 1 170px;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 150px;
+    max-width: 230px;
+    color: var(--app-muted);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    line-height: 1.2;
+    text-transform: uppercase;
+  }
+
+  .filter-label-text {
+    line-height: 1.2;
+  }
+
+  .filter-category {
+    flex: 1 1 220px;
+    min-width: 190px;
+    max-width: 280px;
+  }
+
+  .filter-category :global(.cp-root) {
+    width: 100%;
+    font-size: 0.8125rem;
+  }
+
+  .filter-category :global(.cp-trigger) {
+    min-height: 38px;
+    padding: 8px 10px;
+    border-color: var(--app-field-line);
+    border-radius: var(--radius-field);
+    transition:
+      border-color var(--duration-fast) var(--ease-out-soft),
+      box-shadow var(--duration-fast) var(--ease-out-soft);
+  }
+
+  .filter-category :global(.cp-trigger:focus-within),
+  .filter-category :global(.cp-root.cp-open .cp-trigger) {
+    border-color: var(--color-primary);
+    box-shadow: var(--app-shadow-focus);
+  }
+
+  .filter-category :global(.cp-trigger input) {
+    font-size: 0.8125rem;
+  }
+
+  .filter-category :global(.cp-trigger input::placeholder) {
+    color: var(--app-muted-65);
+    opacity: 1;
+  }
+
+  /* ── Urgency summary ──────────────────────────────────────────────────── */
+  .dash-urgency {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    width: 100%;
+    overflow: visible;
+    border-radius: 0;
+  }
+
+  .dash-urgency .stat {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 12px 14px 12px 16px;
+    overflow: hidden;
+    border: 1px solid var(--color-base-300);
+    border-left: 4px solid var(--urgency-color);
+    border-radius: var(--radius-box);
+    background: linear-gradient(
+      135deg,
+      var(--urgency-soft),
+      var(--color-base-100) 72%
+    );
+    box-shadow: var(--app-shadow-card);
+  }
+
+  .urgency-expired {
+    --urgency-color: var(--color-error);
+    --urgency-soft: var(--app-soft-error);
+  }
+
+  .urgency-today {
+    --urgency-color: var(--color-warning);
+    --urgency-soft: var(--app-soft-warning);
+  }
+
+  .urgency-alert {
+    --urgency-color: var(--color-info);
+    --urgency-soft: var(--app-soft-info);
+  }
+
+  .urgency-next {
+    --urgency-color: var(--color-success);
+    --urgency-soft: var(--app-soft-success);
+  }
+
+  .dash-urgency .stat-figure {
+    position: absolute;
+    top: 13px;
+    right: 13px;
+    display: inline-flex;
+    place-self: auto;
+    grid-row: auto;
+    grid-column: auto;
+  }
+
+  .urgency-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 9999px;
+    background: var(--urgency-color);
+    box-shadow: 0 0 0 4px color-mix(in oklch, var(--urgency-color) 18%, transparent);
+  }
+
+  .dash-urgency .stat-title {
+    color: var(--app-muted-65);
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: normal;
+  }
+
+  .dash-urgency .stat-value {
+    color: var(--color-base-content);
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
   }
 
   /* ── Quick filters ────────────────────────────────────────────────────── */
   .quick-filters {
     display: flex;
-    gap: 6px;
     flex-wrap: wrap;
+    gap: 4px;
+    width: fit-content;
+    max-width: 100%;
+    padding: 3px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background: var(--color-base-200);
   }
 
-  /* ── Table ────────────────────────────────────────────────────────────── */
+  .quick-filters .preset-chip {
+    height: 30px;
+    min-height: 30px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--app-muted-65);
+    font-size: 0.75rem;
+    font-weight: 600;
+    box-shadow: none;
+    transition:
+      background-color var(--duration-fast) var(--ease-out-soft),
+      color var(--duration-fast) var(--ease-out-soft),
+      box-shadow var(--duration-fast) var(--ease-out-soft);
+  }
+
+  .quick-filters .preset-chip:hover {
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+  }
+
+  .quick-filters .preset-chip.preset-active,
+  .quick-filters .preset-chip.btn-active {
+    background: var(--color-base-100);
+    border-color: var(--color-base-300);
+    color: var(--color-primary);
+    box-shadow: var(--app-shadow-card);
+  }
+
+  /* ── Queue card + table ───────────────────────────────────────────────── */
+  .queue-card {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .queue-card :global(.overflow-x-auto) {
+    background: var(--color-base-100);
+  }
+
+  .queue-card :global(.cx-table) {
+    width: 100%;
+    margin: 0;
+  }
+
+  .queue-card :global(thead th) {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--color-base-300);
+    background: var(--color-base-200);
+    color: var(--app-muted-65);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .queue-card :global(tbody td) {
+    padding: 10px 12px;
+    font-size: 0.8125rem;
+    vertical-align: middle;
+  }
+
+  .queue-card :global(tbody tr:last-child td) {
+    border-bottom: 0;
+  }
+
+  .queue-card :global(tbody tr:hover td) {
+    background: var(--color-base-200);
+  }
+
   .cell-sku {
-    font-family: monospace;
-    font-size: 0.8rem;
-    color: color-mix(in oklch, var(--color-base-content) 75%, transparent);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    color: var(--app-muted-65);
   }
 
   .cell-desc {
-    max-width: 200px;
+    max-width: 220px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -994,14 +1248,11 @@
   }
 
   .loc-name {
-    color: color-mix(in oklch, var(--color-base-content) 50%, transparent);
-    font-size: 0.78rem;
+    color: var(--app-muted);
+    font-size: 0.75rem;
   }
 
-  .cell-qty {
-    white-space: nowrap;
-  }
-
+  .cell-qty,
   .cell-date {
     white-space: nowrap;
   }
@@ -1012,18 +1263,23 @@
   }
 
   .days-negative {
-    color: var(--color-error);
+    color: var(--app-error-text);
   }
 
   .cell-batch {
-    color: color-mix(in oklch, var(--color-base-content) 50%, transparent);
-    font-size: 0.8rem;
+    color: var(--app-muted-65);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.75rem;
   }
 
   .cell-actions {
     white-space: nowrap;
-    display: flex;
-    gap: 4px;
+  }
+
+  .cell-actions-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 
   /* Force the lot table to keep its readable columns on narrow widths.
@@ -1037,160 +1293,206 @@
   }
 
   .row-expired td {
-    background: color-mix(in oklch, var(--color-error) 6%, transparent);
+    background: color-mix(in oklch, var(--color-error) 6%, var(--color-base-100));
+  }
+
+  .row-expired td:first-child {
+    box-shadow: inset 4px 0 0 var(--color-error);
   }
 
   .row-expired:hover td {
-    background: color-mix(in oklch, var(--color-error) 12%, transparent);
+    background: color-mix(in oklch, var(--color-error) 12%, var(--color-base-100));
   }
 
   .row-today td {
-    background: color-mix(in oklch, var(--color-warning) 8%, transparent);
+    background: color-mix(in oklch, var(--color-warning) 10%, var(--color-base-100));
+  }
+
+  .row-today td:first-child {
+    box-shadow: inset 4px 0 0 var(--color-warning);
   }
 
   .row-today:hover td {
-    background: color-mix(in oklch, var(--color-warning) 15%, transparent);
+    background: color-mix(in oklch, var(--color-warning) 16%, var(--color-base-100));
   }
 
-  /* ── Modal overlays (PR 7b) ───────────────────────────────────────────── */
-  /* Inner-section classes — the modal shell itself is now provided by
-     `Modal.svelte` so the legacy shell selectors have been removed.
-     The wide box width is now handled by `size="wide"` on `<Modal>`. */
-
+  /* ── Modal content (detail surface feel) ─────────────────────────────── */
   .dialog-header {
     display: flex;
-    align-items: center;
-    margin-bottom: 16px;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--app-line);
+  }
+
+  .dialog-heading {
+    min-width: 0;
+  }
+
+  .dialog-eyebrow {
+    margin: 0 0 2px;
+    color: var(--app-muted);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
 
   .dialog-header h3 {
     margin: 0;
-    font-size: 1rem;
     color: var(--color-base-content);
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: 1.3;
   }
 
   .dialog-body {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 12px;
   }
 
   .scan-hint {
-    font-size: 0.85rem;
-    color: var(--color-base-content);
-    margin: 0 0 12px;
-    background: var(--color-base-200);
+    margin: 0;
+    padding: 10px 12px;
     border: 1px solid var(--color-base-300);
-    border-radius: 6px;
-    padding: 8px 12px;
+    border-left: 4px solid var(--color-info);
+    border-radius: var(--radius-field);
+    background: var(--app-soft-info);
+    color: var(--color-base-content);
+    font-size: 0.8125rem;
+    line-height: 1.45;
   }
 
   .dialog-loading {
-    color: var(--color-base-content);
-    font-style: italic;
+    margin: 0;
+    padding: 14px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background: var(--color-base-200);
+    color: var(--app-muted);
+    font-size: 0.8125rem;
   }
 
-  /* ── Detail grid ────────────────────────────────────────────────────── */
+  /* ── Detail facts card ─────────────────────────────────────────────────── */
   .detail-grid {
     display: grid;
-    grid-template-columns: 110px 1fr;
-    gap: 6px 12px;
-    margin-bottom: 16px;
+    grid-template-columns: minmax(130px, auto) minmax(0, 1fr);
+    gap: 8px 16px;
+    margin: 0;
+    padding: 14px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    box-shadow: var(--app-shadow-card);
+    align-items: baseline;
   }
 
   .detail-grid dt {
-    font-size: 0.8rem;
-    color: color-mix(in oklch, var(--color-base-content) 65%, transparent);
-    font-weight: 500;
+    color: var(--app-muted);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
 
   .detail-grid dd {
-    font-size: 0.85rem;
-    color: var(--color-base-content);
     margin: 0;
+    color: var(--color-base-content);
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
   }
 
   .barcode-chip {
     display: inline-block;
-    background: var(--color-base-200);
+    margin: 2px 4px 2px 0;
+    padding: 3px 8px;
     border: 1px solid var(--color-base-300);
-    border-radius: 4px;
-    padding: 1px 6px;
-    font-size: 0.78rem;
-    font-family: monospace;
-    margin: 0 2px;
+    border-radius: 6px;
+    background: var(--color-base-200);
+    color: var(--color-base-content);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.6875rem;
   }
 
   .barcode-chip.primary {
-    background: color-mix(in oklch, var(--color-primary) 6%, transparent);
-    border-color: color-mix(in oklch, var(--color-primary) 25%, transparent);
-    color: var(--color-primary);
-  }
-
-  /* ── Product detail: expiry lots picker ─────────────────────────────── */
-  .lots-section {
-    margin-top: 18px;
-    padding-top: 16px;
-    border-top: 1px solid var(--color-base-300);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .lots-section-header {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .lots-section-header h4 {
-    margin: 0;
-    font-size: 0.92rem;
+    border-color: color-mix(in oklch, var(--color-primary) 35%, transparent);
+    background: var(--app-soft-primary);
     color: var(--color-base-content);
     font-weight: 600;
   }
 
+  /* ── Product detail: expiry lots picker ──────────────────────────────── */
+  .lots-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .lots-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--color-base-300);
+    background: var(--color-base-200);
+  }
+
+  .lots-section-header h4 {
+    margin: 0;
+    color: var(--color-base-content);
+    font-size: 0.875rem;
+    font-weight: 700;
+  }
+
   .lots-loading-hint,
   .lots-count {
-    font-size: 0.78rem;
-    color: color-mix(in oklch, var(--color-base-content) 65%, transparent);
+    color: var(--app-muted);
+    font-size: 0.75rem;
   }
 
   .empty-hint {
-    color: color-mix(in oklch, var(--color-base-content) 55%, transparent);
-    font-size: 0.85rem;
-    font-style: italic;
     margin: 0;
+    padding: 14px;
+    color: var(--app-muted);
+    font-size: 0.8125rem;
   }
 
   .lot-picker {
-    list-style: none;
-    margin: 0;
-    padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    max-height: 180px;
+    gap: 6px;
+    max-height: 220px;
+    margin: 0;
+    padding: 10px 12px;
     overflow-y: auto;
+    list-style: none;
   }
 
   .lot-picker-item {
-    width: 100%;
     display: flex;
-    align-items: center;
-    gap: 10px;
     flex-wrap: wrap;
-    background: var(--color-base-200);
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
     border: 1px solid var(--color-base-300);
     border-radius: 6px;
-    padding: 7px 10px;
-    font-family: inherit;
-    font-size: 0.82rem;
+    background: var(--color-base-100);
     color: var(--color-base-content);
-    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.8125rem;
     text-align: left;
-    transition: background 0.12s, border-color 0.12s;
+    cursor: pointer;
+    transition:
+      background-color var(--duration-fast) var(--ease-out-soft),
+      border-color var(--duration-fast) var(--ease-out-soft),
+      box-shadow var(--duration-fast) var(--ease-out-soft);
   }
 
   .lot-picker-item:hover {
@@ -1198,66 +1500,74 @@
   }
 
   .lot-picker-item.active {
-    background: color-mix(in oklch, var(--color-primary) 6%, transparent);
     border-color: var(--color-primary);
+    background: var(--app-soft-primary);
+    box-shadow: inset 4px 0 0 var(--color-primary);
   }
 
   .lot-picker-item.lot-status-inactive {
-    opacity: 0.7;
+    opacity: 0.68;
+  }
+
+  .lot-picker-item :global(.cx-badge) {
+    margin-left: auto;
   }
 
   .lot-picker-qty {
-    font-weight: 600;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    font-weight: 700;
   }
 
   .lot-picker-date {
-    color: color-mix(in oklch, var(--color-base-content) 75%, transparent);
+    color: var(--app-muted);
+    font-size: 0.75rem;
     font-variant-numeric: tabular-nums;
   }
 
   .lot-picker-batch {
-    background: var(--color-base-300);
-    color: var(--color-base-content);
     padding: 1px 6px;
+    border: 1px solid var(--color-base-300);
     border-radius: 4px;
-    font-size: 0.74rem;
+    background: var(--color-base-200);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.6875rem;
   }
 
   .lot-panel-wrap {
-    margin-top: 6px;
-    padding-top: 10px;
-    border-top: 1px dashed var(--color-base-300);
+    padding: 10px 12px;
+    border-top: 1px solid var(--color-base-300);
+    background: var(--color-base-100);
   }
 
-  /* ── Lifecycle badges in product modal (PR `product-lifecycle-reusable-identifiers`) ── */
-  .lifecycle-badge-retired {
-    display: inline-block;
-    font-size: 0.75rem;
-    background: color-mix(in oklch, var(--color-warning) 18%, transparent);
-    color: color-mix(in oklch, var(--color-warning) 80%, var(--color-base-content));
-    padding: 2px 7px;
-    border-radius: 4px;
+  /* ── Lifecycle badges in product modal ────────────────────────────────── */
+  .lifecycle-badge-retired,
+  .lifecycle-badge-archived,
+  .lifecycle-badge-active {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-selector);
+    font-size: 0.6875rem;
     font-weight: 600;
+    line-height: 1;
+  }
+
+  .lifecycle-badge-retired {
+    border-color: color-mix(in oklch, var(--color-warning) 45%, transparent);
+    background: var(--app-soft-warning);
+    color: var(--color-base-content);
   }
 
   .lifecycle-badge-archived {
-    display: inline-block;
-    font-size: 0.75rem;
     background: var(--color-base-200);
-    color: color-mix(in oklch, var(--color-base-content) 60%, transparent);
-    padding: 2px 7px;
-    border-radius: 4px;
-    font-weight: 600;
+    color: var(--app-muted-65);
   }
 
   .lifecycle-badge-active {
-    display: inline-block;
-    font-size: 0.75rem;
-    background: color-mix(in oklch, var(--color-success) 15%, transparent);
-    color: var(--color-success);
-    padding: 2px 7px;
-    border-radius: 4px;
-    font-weight: 600;
+    border-color: color-mix(in oklch, var(--color-success) 45%, transparent);
+    background: var(--app-soft-success);
+    color: var(--color-base-content);
   }
 </style>
