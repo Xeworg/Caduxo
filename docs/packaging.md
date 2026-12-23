@@ -218,6 +218,37 @@ Automated checks run on Linux against a fake adapter only; they do not exercise 
 
 ---
 
+## Local Expiry Notifications (Windows and Other Desktop Targets)
+
+Caduxo checks due expiry lots when the app starts and then sequentially while it is running (every 15 minutes; no background service or concurrent worker). Native OS notifications are attempted first when permission is granted. A due alert is also shown in the app whenever the OS toast cannot be shown or cannot be confirmed:
+
+- OS notification permission is denied or the permission API fails.
+- The OS notification send call fails.
+- The platform is Windows. The Tauri notification API resolves without confirming that Windows actually displayed the toast, so Windows native delivery is treated as unconfirmed and due alerts are mirrored in the app.
+
+Failures are surfaced as localized, actionable messages with a Retry action; raw backend errors and sensitive inventory fields are not placed in failure messages. A due lot is recorded in `notification_log` only after a successful native dispatch or an in-app display, and repeated checks/retries do not send duplicate notices for the same lot and calendar date.
+
+### Installed Windows vs Portable EXE / OS Notification Settings
+
+- **Installed MSI/NSIS build**: expected to have the registered application identity/Start Menu shortcut needed for Windows toast notifications. The user must still allow Caduxo notifications in Windows Settings and ensure Focus Assist / Do Not Disturb is not suppressing them.
+- **Portable `Caduxo.exe`**: no installer or Start Menu registration is created, so Windows can silently suppress toasts even when the notification API succeeds. Caduxo still attempts the native toast but mirrors due alerts in the app so they remain visible.
+- **OS settings**: disabling per-app notifications or enabling Focus Assist/Do Not Disturb can suppress toasts on an installed build too. On macOS/Linux, OS notification settings can similarly hide notifications even when permission is granted.
+- In-app fallback notices do not modify registry settings, grant OS permissions, install shortcuts, or require administrator rights; they keep due lots visible until the user acknowledges them.
+
+### Manual Installed-Windows Notification Smoke Test (Deferred Native Validation)
+
+Automated tests run on Linux against fake OS/clock adapters and temporary databases; they do not exercise Windows toast or AppUserModelID behavior. Complete this smoke test on a native installed Windows VM or dedicated test account before treating Windows notification display as verified:
+
+1. Install the MSI/NSIS build, launch Caduxo, and confirm Windows Settings > System > Notifications allows Caduxo and Focus Assist is not suppressing notifications.
+2. Create an active lot due today or inside its alert window and wait for the startup/poll check.
+3. Confirm the due alert appears in-app and that the native Windows toast appears in Action Center. Dismiss the in-app notice and confirm a later poll on the same calendar day does not show a duplicate.
+4. Disable Caduxo notifications in Windows Settings (or enable Focus Assist) and trigger another due lot. Confirm the in-app alert is still visible with the actionable fallback/failure message while the OS toast is absent.
+5. Run the portable `Caduxo.exe` from a folder without installing. Confirm due alerts remain visible in the app even if Windows silently suppresses the toast.
+
+**Current verification gap**: native installed-Windows notification display and portable-EXE toast suppression have not been executed for this change. Treat Windows toast behavior as unverified until this manual smoke test passes on a native Windows machine.
+
+---
+
 ## Cross-Compilation
 
 ### Building Windows Binaries

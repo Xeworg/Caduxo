@@ -4168,6 +4168,19 @@ type RootTranslation = {
 		 * @param {unknown} qty
 		 */
 		bodyTemplate: RequiredParams<'expiry_date' | 'location' | 'qty'>
+		inAppTitle: string
+		fallback: {
+			permissionDenied: string
+			nativeSendFailed: string
+			nativeUnconfirmed: string
+		}
+		failure: {
+			permissionDenied: string
+			permissionError: string
+			pollFailed: string
+			dispatchFailed: string
+			markFailed: string
+		}
 	}
 	pdf: {
 		/**
@@ -8756,6 +8769,19 @@ export type TranslationFunctions = {
 		 * {qty} expires on {expiry_date} · {location}
 		 */
 		bodyTemplate: (arg: { expiry_date: unknown, location: unknown, qty: unknown }) => LocalizedString
+		inAppTitle: () => LocalizedString
+		fallback: {
+			permissionDenied: () => LocalizedString
+			nativeSendFailed: () => LocalizedString
+			nativeUnconfirmed: () => LocalizedString
+		}
+		failure: {
+			permissionDenied: () => LocalizedString
+			permissionError: () => LocalizedString
+			pollFailed: () => LocalizedString
+			dispatchFailed: () => LocalizedString
+			markFailed: () => LocalizedString
+		}
 	}
 	pdf: {
 		/**

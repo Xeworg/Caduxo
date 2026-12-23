@@ -13,9 +13,10 @@
 //!   6. Marking a non-existent lot returns `DomainError::NotFound`.
 //!
 //! The repository owns the SQL; this layer owns date validation, defaulting
-//! `notification_date` to today when omitted, and lot-existence checks.
+//! `notification_date` to the user's local calendar day when omitted, and
+//! lot-existence checks.
 
-use chrono::{NaiveDate, Utc};
+use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 
 use crate::db::repositories::expiry_lots as lots_repo;
 use crate::db::repositories::notification_log as repo;
@@ -51,9 +52,14 @@ fn parse_strict_date(label: &str, value: &str) -> Result<(), DomainError> {
         })
 }
 
-/// Returns today's date as a YYYY-MM-DD string (UTC).
+/// Formats the calendar date of an instant in that instant's own timezone.
+fn local_date_string<Tz: TimeZone>(now: DateTime<Tz>) -> String {
+    now.date_naive().format("%Y-%m-%d").to_string()
+}
+
+/// Returns today's local calendar date as a YYYY-MM-DD string.
 fn today_str() -> String {
-    Utc::now().date_naive().format("%Y-%m-%d").to_string()
+    local_date_string(Local::now())
 }
 
 // ============================================================
@@ -62,7 +68,7 @@ fn today_str() -> String {
 
 /// Returns active lots whose alert window contains `today`, enriched with
 /// product/store/location context, excluding any lot already logged for
-/// `today`. When `today` is `None`, the current UTC date is used.
+/// `today`. When `today` is `None`, the current local calendar date is used.
 ///
 /// `today` is validated as a strict YYYY-MM-DD date.
 pub async fn list_due_notifications(
@@ -83,8 +89,9 @@ pub async fn list_due_notifications(
 /// lot is not surfaced again for the same day. Idempotent for the same
 /// `(lot, date)` pair.
 ///
-/// Defaults `notification_date` to today (UTC) when omitted. The lot must
-/// exist in `expiry_lots` — unknown ids return `DomainError::NotFound`.
+/// Defaults `notification_date` to today's local calendar date when omitted.
+/// The lot must exist in `expiry_lots` — unknown ids return
+/// `DomainError::NotFound`.
 pub async fn mark_notification_shown(
     pool: &DbPool,
     input: MarkNotificationShownInput,
@@ -121,7 +128,7 @@ pub async fn mark_notification_shown(
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use chrono::{TimeZone, Utc};
     use sqlx::SqlitePool;
     use uuid::Uuid;
 
@@ -207,7 +214,18 @@ mod tests {
     }
 
     fn today_str() -> String {
-        Utc::now().date_naive().format("%Y-%m-%d").to_string()
+        chrono::Local::now()
+            .date_naive()
+            .format("%Y-%m-%d")
+            .to_string()
+    }
+
+    #[test]
+    fn local_date_string_keeps_instant_timezone_calendar_date() {
+        let utc = Utc.with_ymd_and_hms(2026, 7, 1, 2, 30, 0).unwrap();
+        let west = utc.with_timezone(&chrono::FixedOffset::west_opt(6 * 3600).unwrap());
+        assert_eq!(super::local_date_string(utc), "2026-07-01");
+        assert_eq!(super::local_date_string(west), "2026-06-30");
     }
 
     // --- list_due_notifications ------------------------------------------------
@@ -274,7 +292,7 @@ mod tests {
     async fn list_due_excludes_expired_lots() -> Result<(), Box<dyn std::error::Error>> {
         let pool = fresh_test_pool().await?;
         let (store_id, _, product_id) = seed_product_and_store(&pool).await?;
-        let yesterday = (Utc::now().date_naive() - chrono::Duration::days(1))
+        let yesterday = (chrono::Local::now().date_naive() - chrono::Duration::days(1))
             .format("%Y-%m-%d")
             .to_string();
 
@@ -343,7 +361,7 @@ mod tests {
         let pool = fresh_test_pool().await?;
         let (store_id, _, product_id) = seed_product_and_store(&pool).await?;
         let today = today_str();
-        let tomorrow = (Utc::now().date_naive() + chrono::Duration::days(1))
+        let tomorrow = (chrono::Local::now().date_naive() + chrono::Duration::days(1))
             .format("%Y-%m-%d")
             .to_string();
 
@@ -361,7 +379,7 @@ mod tests {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let pool = fresh_test_pool().await?;
         let (store_id, _, product_id) = seed_product_and_store(&pool).await?;
-        let five_days = (Utc::now().date_naive() + chrono::Duration::days(5))
+        let five_days = (chrono::Local::now().date_naive() + chrono::Duration::days(5))
             .format("%Y-%m-%d")
             .to_string();
 
@@ -387,7 +405,7 @@ mod tests {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let pool = fresh_test_pool().await?;
         let (store_id, _, product_id) = seed_product_and_store(&pool).await?;
-        let ten_days = (Utc::now().date_naive() + chrono::Duration::days(10))
+        let ten_days = (chrono::Local::now().date_naive() + chrono::Duration::days(10))
             .format("%Y-%m-%d")
             .to_string();
 
@@ -504,6 +522,10 @@ mod tests {
             err,
             crate::error::AppError::Domain(crate::error::DomainError::NotFound { .. })
         ));
+        let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM notification_log")
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(count.0, 0, "rejected unknown lot must not write notification_log");
         Ok(())
     }
 
@@ -517,7 +539,7 @@ mod tests {
         let err = svc::mark_notification_shown(
             &pool,
             MarkNotificationShownInput {
-                expiry_lot_id: lot_id,
+                expiry_lot_id: lot_id.clone(),
                 notification_date: Some("definitely-not-a-date".into()),
             },
         )
@@ -527,6 +549,12 @@ mod tests {
             err,
             crate::error::AppError::Domain(crate::error::DomainError::Validation { .. })
         ));
+        let count: (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM notification_log WHERE expiry_lot_id = ?")
+                .bind(&lot_id)
+                .fetch_one(&pool)
+                .await?;
+        assert_eq!(count.0, 0, "rejected date must not write notification_log");
         Ok(())
     }
 
@@ -536,7 +564,7 @@ mod tests {
         let pool = fresh_test_pool().await?;
         let (store_id, _, product_id) = seed_product_and_store(&pool).await?;
         let today = today_str();
-        let yesterday = (Utc::now().date_naive() - chrono::Duration::days(1))
+        let yesterday = (chrono::Local::now().date_naive() - chrono::Duration::days(1))
             .format("%Y-%m-%d")
             .to_string();
         let lot_id = make_lot(&pool, &product_id, &store_id, None, &today, 7, "active").await?;
@@ -592,6 +620,72 @@ mod tests {
             .await?;
             assert_eq!(resp.expiry_lot_id, lot_id);
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn list_due_defaults_to_local_calendar_date() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let pool = fresh_test_pool().await?;
+        let (store_id, _, product_id) = seed_product_and_store(&pool).await?;
+        let local_today = chrono::Local::now()
+            .date_naive()
+            .format("%Y-%m-%d")
+            .to_string();
+        let lot_id = make_lot(
+            &pool,
+            &product_id,
+            &store_id,
+            None,
+            &local_today,
+            7,
+            "active",
+        )
+        .await?;
+
+        let rows = svc::list_due_notifications(&pool, None).await?;
+        assert_eq!(
+            rows.len(),
+            1,
+            "default due date must be the user's local calendar date"
+        );
+        assert_eq!(rows[0].lot_id, lot_id);
+        assert_eq!(rows[0].notification_date, local_today);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn mark_shown_defaults_to_local_calendar_date() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let pool = fresh_test_pool().await?;
+        let (store_id, _, product_id) = seed_product_and_store(&pool).await?;
+        let local_today = chrono::Local::now()
+            .date_naive()
+            .format("%Y-%m-%d")
+            .to_string();
+        let lot_id = make_lot(
+            &pool,
+            &product_id,
+            &store_id,
+            None,
+            &local_today,
+            7,
+            "active",
+        )
+        .await?;
+
+        let resp = svc::mark_notification_shown(
+            &pool,
+            MarkNotificationShownInput {
+                expiry_lot_id: lot_id,
+                notification_date: None,
+            },
+        )
+        .await?;
+        assert_eq!(
+            resp.notification_date, local_today,
+            "default mark date must be the user's local calendar date"
+        );
         Ok(())
     }
 }

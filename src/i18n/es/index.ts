@@ -1239,6 +1239,27 @@ const es: BaseTranslation = {
   notification: {
     titlePrefix: "⚠️ Alerta de caducidad: ",
     bodyTemplate: "{qty} caduca el {expiry_date} · {location}",
+    inAppTitle: "Alertas de caducidad",
+    fallback: {
+      permissionDenied:
+        "Las notificaciones del sistema no están disponibles; esta alerta se muestra aquí.",
+      nativeSendFailed:
+        "No se pudo enviar la notificación del sistema; esta alerta se muestra aquí.",
+      nativeUnconfirmed:
+        "No se pudo confirmar la notificación del sistema; esta alerta se muestra aquí.",
+    },
+    failure: {
+      permissionDenied:
+        "Las notificaciones del sistema están bloqueadas. Actívalas en la configuración del sistema o sigue usando estas alertas en la aplicación.",
+      permissionError:
+        "No se pudo comprobar el permiso de notificaciones del sistema. Revisa la configuración del sistema y vuelve a intentarlo.",
+      pollFailed:
+        "No se pudieron comprobar las alertas de caducidad. Vuelve a intentarlo.",
+      dispatchFailed:
+        "No se pudo enviar una notificación del sistema. La alerta afectada se muestra en la aplicación.",
+      markFailed:
+        "No se pudo registrar la alerta como mostrada. Vuelve a intentarlo para guardar su estado.",
+    },
   },
 
   pdf: {

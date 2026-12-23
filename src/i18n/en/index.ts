@@ -1236,6 +1236,26 @@ const en: BaseTranslation = {
   notification: {
     titlePrefix: "⚠️ Expiry alert: ",
     bodyTemplate: "{qty} expires on {expiry_date} · {location}",
+    inAppTitle: "Expiry alerts",
+    fallback: {
+      permissionDenied:
+        "System notifications are unavailable, so this alert is shown here.",
+      nativeSendFailed:
+        "The system notification could not be sent, so this alert is shown here.",
+      nativeUnconfirmed:
+        "System toast delivery could not be confirmed, so this alert is shown here.",
+    },
+    failure: {
+      permissionDenied:
+        "System notifications are blocked. Enable notifications in system settings or keep using these in-app alerts.",
+      permissionError:
+        "Could not check system notification permission. Check system settings and retry.",
+      pollFailed: "Could not check due expiry alerts. Retry to check again.",
+      dispatchFailed:
+        "Could not send a system notification. The affected alert is shown in the app.",
+      markFailed:
+        "Could not record an alert as shown. Retry to save its status.",
+    },
   },
 
   pdf: {

@@ -1,67 +1,63 @@
 /**
- * TypeScript API wrapper for local notification commands (Slice 7b).
+ * TypeScript API wrapper for local notification commands (Slice 7b / T5).
  *
  * - `listDueNotifications` / `markNotificationShown` — thin wrappers around
  *   the Rust Tauri commands from Slice 7 (backend).
- * - `checkAndShowDueNotifications` — orchestrates the full check-and-notify flow:
- *   permission check → backend query → OS notification per lot → mark-as-shown.
- * - `startPeriodicNotificationCheck` — starts a periodic interval and returns a
- *   cleanup function to cancel it (safe for Svelte onMount / onDestroy).
+ * - `createNotificationDeliveryController` — wires the Tauri backend and OS
+ *   notification plugin into the pure delivery controller from
+ *   `notificationDelivery.ts`.
+ * - `checkAndShowDueNotifications` / `startPeriodicNotificationCheck` — legacy
+ *   compatibility entry points backed by a shared controller.
  *
  * No sensitive product/SKU/barcode/description/notes content is logged.
  */
 
 import { invoke } from "@tauri-apps/api/core";
 import {
- isPermissionGranted,
- requestPermission,
- sendNotification,
+  isPermissionGranted as pluginIsPermissionGranted,
+  requestPermission as pluginRequestPermission,
+  sendNotification,
 } from "@tauri-apps/plugin-notification";
+import { platform as osPlatform } from "@tauri-apps/plugin-os";
 import {
-   DEFAULT_LOCALE,
-   locale as activeLocale,
-   type SupportedLocale,
+  DEFAULT_LOCALE,
+  locale as activeLocale,
+  type SupportedLocale,
 } from "../i18n/locale.svelte.js";
 import { LL as i18nLL } from "../i18n/i18n-svelte.js";
 import { get } from "svelte/store";
+import {
+  NOTIFICATION_CHECK_INTERVAL_MS,
+  NotificationDeliveryController,
+  type DueNotificationLot,
+  type MarkNotificationShownInput,
+  type NotificationMessage,
+  type NotificationSnapshot,
+} from "./notificationDelivery.js";
 
-// i18nLL is typed as Readable<TranslationFunctions<BaseTranslation>> (generic),
-// but the concrete runtime object has all translation keys (nav, notification, etc.).
-// Unwrap the store to access nested keys without needing the generic type parameter.
-// SAFETY: the runtime LL object does have the notification key; this is a
-// type-system workaround for the typesafe-i18n v5 type-generation gap.
-const LL = i18nLL as unknown as {
- notification: {
-  titlePrefix: () => string;
-  bodyTemplate: (args: { qty: string; expiry_date: string; location: string }) => string;
- };
+export {
+  NOTIFICATION_CHECK_INTERVAL_MS,
+  type DueNotificationLot,
+  type MarkNotificationShownInput,
 };
 
-// ─── DTOs (mirror Rust DTOs in src-tauri/src/dto/notifications.rs) ────────────
+// Runtime LL is a Svelte store proxy; `get(i18nLL)` returns the concrete
+// TranslationFunctions object for the active locale. Accessing
+// `i18nLL.notification` directly returns `undefined` and previously made every
+// dispatch throw before `sendNotification` was called.
+type NotificationTranslations = {
+  notification: {
+    titlePrefix: () => string;
+    bodyTemplate: (args: {
+      qty: string;
+      expiry_date: string;
+      location: string;
+    }) => string;
+  };
+};
 
-/** A single lot that is a candidate for a local OS notification. */
-export interface DueNotificationLot {
- lot_id: string;
- product_id: string;
- sku: string;
- description: string;
- store_id: string;
- store_name: string;
- location_id: string | null;
- location_name: string | null;
- quantity: number;
- unit: string;
- expiry_date: string;
- alert_days_before: number;
- /** The date this notification was computed for (usually today). */
- notification_date: string;
-}
-
-/** Input for `mark_notification_shown`. */
-export interface MarkNotificationShownInput {
- expiry_lot_id: string;
- /** ISO date string (YYYY-MM-DD). Defaults to today (UTC) when omitted. */
- notification_date?: string | null;
+function currentTranslations(): NotificationTranslations {
+  return get(i18nLL) as unknown as NotificationTranslations;
 }
 
 // ─── Locale plumbing ─────────────────────────────────────────────────────────
@@ -74,29 +70,30 @@ export interface MarkNotificationShownInput {
  * back to `DEFAULT_LOCALE` while the rune is still uninitialised.
  */
 function resolveLocale(locale?: SupportedLocale): SupportedLocale {
-   if (locale) return locale;
-   const current = activeLocale?.current;
-   return (current ?? DEFAULT_LOCALE) as SupportedLocale;
+  if (locale) return locale;
+  const current = activeLocale?.current;
+  return (current ?? DEFAULT_LOCALE) as SupportedLocale;
 }
 
 // ─── Backend command wrappers ──────────────────────────────────────────────────
 
 /**
  * Returns active lots whose alert window contains `today`, excluding any lot
- * already logged for `today`. Defaults to today (UTC) when `today` is omitted.
+ * already logged for `today`. Defaults to today's local calendar date when
+ * `today` is omitted.
  *
  * `locale` is forwarded to the Rust command so the strict `YYYY-MM-DD`
  * `notification_date` validation reaches the UI in the active locale. When
  * omitted, the wrapper reads the active UI locale.
  */
 export async function listDueNotifications(
- today?: string | null,
- locale?: SupportedLocale,
+  today?: string | null,
+  locale?: SupportedLocale,
 ): Promise<DueNotificationLot[]> {
- return invoke<DueNotificationLot[]>("list_due_notifications", {
-  today,
-  locale: resolveLocale(locale),
- });
+  return invoke<DueNotificationLot[]>("list_due_notifications", {
+    today,
+    locale: resolveLocale(locale),
+  });
 }
 
 /**
@@ -109,15 +106,15 @@ export async function listDueNotifications(
  * locale.
  */
 export async function markNotificationShown(
- input: MarkNotificationShownInput,
- locale?: SupportedLocale,
+  input: MarkNotificationShownInput,
+  locale?: SupportedLocale,
 ): Promise<void> {
- // The Rust command returns NotificationLogResponse but the frontend does not
- // need to read it; `void` in TypeScript matches the caller's intent.
- await invoke("mark_notification_shown", {
-  input,
-  locale: resolveLocale(locale),
- });
+  // The Rust command returns NotificationLogResponse but the frontend does not
+  // need to read it; `void` in TypeScript matches the caller's intent.
+  await invoke("mark_notification_shown", {
+    input,
+    locale: resolveLocale(locale),
+  });
 }
 
 // ─── OS notification permission ──────────────────────────────────────────────
@@ -127,11 +124,11 @@ export async function markNotificationShown(
  * Returns true only when the OS has granted permission explicitly.
  */
 export async function isNotificationPermissionGranted(): Promise<boolean> {
- try {
-  return await isPermissionGranted();
- } catch {
-  return false;
- }
+  try {
+    return await pluginIsPermissionGranted();
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -140,121 +137,102 @@ export async function isNotificationPermissionGranted(): Promise<boolean> {
  * Safe to call even when permission is already granted.
  */
 export async function requestNotificationPermission(): Promise<string> {
- try {
-  return await requestPermission();
- } catch {
-  return "denied";
- }
+  try {
+    return await pluginRequestPermission();
+  } catch {
+    return "denied";
+  }
 }
 
-// ─── Notification check and show ───────────────────────────────────────────────
+// ─── Notification formatting and adapters ─────────────────────────────────────
 
-/**
- * Formats a short notification body for a due lot.
- * Omits sensitive product/SKU/barcode from any logs — the body is shown to
- * the user so it intentionally includes the product description.
- */
-function formatNotificationBody(lot: DueNotificationLot): string {
- const location = lot.location_name
-  ? `${lot.store_name} / ${lot.location_name}`
-  : lot.store_name;
- const qty = `${lot.quantity} ${lot.unit}`;
- return LL.notification.bodyTemplate({ qty, expiry_date: lot.expiry_date, location });
-}
-
-/**
- * Shows an OS notification for a single due lot and, on success, records it
- * in the backend notification log so it is not shown again today.
- *
- * Errors are swallowed silently — the lot remains a candidate for the next
- * periodic check.
- */
-async function showAndRecordNotification(
-lot: DueNotificationLot,
-): Promise<void> {
-try {
-await sendNotification({
-title: `${LL.notification.titlePrefix()}${lot.sku}`,
-body: formatNotificationBody(lot),
-});
-  // Only mark as shown AFTER the OS notification attempt succeeds.
-  await markNotificationShown({
-   expiry_lot_id: lot.lot_id,
-   notification_date: lot.notification_date,
+function formatNotificationBody(
+  translations: NotificationTranslations,
+  lot: DueNotificationLot,
+): string {
+  const location = lot.location_name
+    ? `${lot.store_name} / ${lot.location_name}`
+    : lot.store_name;
+  const qty = `${lot.quantity} ${lot.unit}`;
+  return translations.notification.bodyTemplate({
+    qty,
+    expiry_date: lot.expiry_date,
+    location,
   });
- } catch {
-  // Notification delivery failed or backend mark failed — do not update the
-  // notification log so the lot remains a candidate for the next check.
- }
+}
+
+function formatNotificationMessage(lot: DueNotificationLot): NotificationMessage {
+  const translations = currentTranslations();
+  return {
+    title: `${translations.notification.titlePrefix()}${lot.sku}`,
+    body: formatNotificationBody(translations, lot),
+  };
 }
 
 /**
- * Full notification check-and-show flow:
- *
- * 1. Check OS notification permission.
- * 2. Request permission if not granted (user may deny).
- * 3. If denied, exit early (no further action).
- * 4. Query due notification candidates from the backend.
- * 5. For each candidate, show an OS notification and mark-as-shown.
- *
- * Safe to call on startup and on each periodic tick. Idempotent at the
- * backend level — `listDueNotifications` already excludes lots logged today.
+ * The notification plugin's `send()` resolves after calling the platform API
+ * without proving a toast was displayed. Windows toast delivery is known to be
+ * silently suppressed for portable/unregistered EXEs or OS notification
+ * settings, so Windows relies on the in-app mirror in addition to the attempt.
+ */
+function detectNativeDeliveryObservable(): boolean {
+  try {
+    return osPlatform() !== "windows";
+  } catch {
+    return false;
+  }
+}
+
+export function createNotificationDeliveryController(
+  listener: (snapshot: NotificationSnapshot) => void = () => {},
+): NotificationDeliveryController {
+  return new NotificationDeliveryController(
+    {
+      os: {
+        isPermissionGranted: () => pluginIsPermissionGranted(),
+        requestPermission: () => pluginRequestPermission(),
+        send: (message) => {
+          sendNotification({ title: message.title, body: message.body });
+        },
+        nativeDeliveryObservable: detectNativeDeliveryObservable(),
+      },
+      backend: {
+        listDue: (today) => listDueNotifications(today),
+        markShown: (input) => markNotificationShown(input),
+      },
+      formatMessage: formatNotificationMessage,
+    },
+    listener,
+  );
+}
+
+// ─── Legacy entry points (safe for existing callers) ──────────────────────────
+
+let sharedController: NotificationDeliveryController | null = null;
+
+function getSharedController(): NotificationDeliveryController {
+  if (!sharedController) {
+    sharedController = createNotificationDeliveryController();
+  }
+  return sharedController;
+}
+
+/**
+ * Runs a single check-and-deliver pass. Preserved for existing callers; the
+ * controller surfaces failures in its snapshot instead of throwing.
  */
 export async function checkAndShowDueNotifications(): Promise<void> {
- // Step 1: check current permission.
- const granted = await isNotificationPermissionGranted();
- if (!granted) {
-  // Step 2: request permission; if denied, abort silently.
-  const result = await requestNotificationPermission();
-  if (result !== "granted") {
-   return;
-  }
- }
-
- // Step 4: query due candidates from the backend.
- const dueLots = await listDueNotifications();
- if (dueLots.length === 0) {
-  return;
- }
-
- // Step 5: show a notification and record it for each due lot.
- // Sequential to avoid flooding the OS notification queue.
- for (const lot of dueLots) {
-  await showAndRecordNotification(lot);
- }
+  await getSharedController().checkNow();
 }
 
-// ─── Periodic check ────────────────────────────────────────────────────────────
-
 /**
- * Default check interval: 15 minutes (in milliseconds).
- */
-export const NOTIFICATION_CHECK_INTERVAL_MS = 15 * 60 * 1000;
-
-/**
- * Starts a periodic notification check.
- *
- * Calls `checkAndShowDueNotifications` once immediately, then again every
- * `intervalMs` milliseconds. Returns a cleanup function that cancels the
- * interval — call it from Svelte's `onDestroy` to prevent memory leaks.
- *
- * @param intervalMs - milliseconds between checks (default: 15 minutes)
- * @returns cleanup function that cancels the interval
+ * Starts a sequential periodic notification check. Calls
+ * `checkAndShowDueNotifications` once immediately, then again after each
+ * completed check every `intervalMs` milliseconds. Returns a cleanup function
+ * that cancels the pending timer and suppresses stale updates.
  */
 export function startPeriodicNotificationCheck(
- intervalMs: number = NOTIFICATION_CHECK_INTERVAL_MS,
+  intervalMs: number = NOTIFICATION_CHECK_INTERVAL_MS,
 ): () => void {
- // Run once immediately so the startup check is covered.
- checkAndShowDueNotifications().catch(() => {
-  // Startup check is fire-and-forget; periodic retries cover failures.
- });
-
- const handle = setInterval(() => {
-  checkAndShowDueNotifications().catch(() => {
-   // Periodic check failures are swallowed; the next tick will retry.
-  });
- }, intervalMs);
-
- // Return a stable cleanup function.
- return () => clearInterval(handle);
+  return getSharedController().start(intervalMs);
 }

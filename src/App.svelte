@@ -80,7 +80,7 @@
   website.
 -->
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onMount } from "svelte";
   import caduxoMark from "./assets/caduxo-mark.png";
   import StoresPage from "./components/StoresPage.svelte";
   import ProductCatalogPage from "./components/ProductCatalogPage.svelte";
@@ -91,8 +91,8 @@
   import CalendarPage from "./components/CalendarPage.svelte";
   import ConfigurationPage from "./components/ConfigurationPage.svelte";
   import ScannerPage from "./components/ScannerPage.svelte";
+  import ExpiryNotificationNotice from "./components/ExpiryNotificationNotice.svelte";
 
-  import { startPeriodicNotificationCheck } from "./lib/notifications.js";
   import { LL } from "./i18n/i18n-svelte.js";
   import { scannerNavigation, SCANNER_EXIT_SIGNAL } from "./lib/navigation.js";
 
@@ -120,10 +120,8 @@
 
   let activeTab: Tab = $state("stores");
 
-  // Slice 7b: start notification permission check and periodic polling.
-  // The cleanup function is stable and safe to call from onDestroy.
-  const stopPeriodicCheck = startPeriodicNotificationCheck();
-  onDestroy(() => stopPeriodicCheck());
+  // Notification polling and its cleanup live inside
+  // ExpiryNotificationNotice's onMount lifecycle, not at component setup.
 
   // Desktop-app layout guard: prevent the user from accidentally
   // zooming the webview via Ctrl/Cmd + wheel, Linux/WebKitGTK
@@ -457,6 +455,9 @@
       </div>
     </div>
   </header>
+
+  <!-- Expiry alerts mirrored in-app when OS toasts are denied/failed/unconfirmed. -->
+  <ExpiryNotificationNotice />
 
   <!-- Views -->
   {#if activeTab === "dashboard"}
