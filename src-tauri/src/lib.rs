@@ -27,10 +27,23 @@ const DB_FILE_NAME: &str = "caduxo.db";
 /// Runs the Tauri application.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_os::init())
+        .plugin(tauri_plugin_os::init());
+
+    // Optional Windows login startup uses the official Tauri v2 autostart
+    // plugin. It is initialized only on Windows and never enables registration
+    // on its own; ConfigurationPage reads the OS status and toggles it on user
+    // request.
+    #[cfg(target_os = "windows")]
+    let builder = builder.plugin(
+        tauri_plugin_autostart::Builder::new()
+            .app_name("Caduxo")
+            .build(),
+    );
+
+    builder
         .setup(|app| {
             tauri::async_runtime::block_on(async_init(app)).map_err(|e| {
                 tracing::error!(error = %e, "Setup failed");
@@ -49,6 +62,9 @@ pub fn run() {
             commands::stores::get_settings,
             commands::stores::update_settings,
             commands::stores::has_store,
+            // Optional Windows login startup (T4 / S1)
+            commands::autostart::get_windows_startup_status,
+            commands::autostart::set_windows_startup_enabled,
             commands::products::list_categories,
             commands::products::list_categories_search,
             commands::products::create_category,

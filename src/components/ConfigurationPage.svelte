@@ -55,6 +55,7 @@
     import Card from "./ui/Card.svelte";
     import LoadingState from "./ui/LoadingState.svelte";
     import Modal from "./ui/Modal.svelte";
+    import WindowsStartupSetting from "./WindowsStartupSetting.svelte";
     import {
         AVAILABLE_THEMES,
         setTheme,
@@ -1119,6 +1120,9 @@
                 </div>
             {/if}
         </Card>
+
+        <!-- ─── Windows startup section (T4 / S1; Windows-only) ─────────── -->
+        <WindowsStartupSetting />
 
         <!-- ─── Unit catalog section (ODD task 2.6b) ─────────────────────── -->
         <Card tone="default">

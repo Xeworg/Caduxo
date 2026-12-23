@@ -115,6 +115,14 @@ const en: BaseTranslation = {
         exit_application: "Exit application",
       },
     },
+    // Optional Windows login startup (T4 / S1). Rendered only on Windows from
+    // the OS plugin status; hidden on web/unsupported platforms.
+    windowsStartup: {
+      sectionTitle: "Windows startup",
+      label: "Start with Windows",
+      description:
+        "When enabled, Caduxo starts automatically when you sign in to Windows. This uses your user account's startup entry, not a Windows service. You can turn it off at any time.",
+    },
   },
 
   dashboard: {

@@ -117,6 +117,14 @@ const es: BaseTranslation = {
         exit_application: "Cerrar la aplicación",
       },
     },
+    // Inicio opcional con Windows (T4 / S1). Se muestra solo en Windows según
+    // el estado del plugin del sistema; oculto en web/plataformas no admitidas.
+    windowsStartup: {
+      sectionTitle: "Inicio en Windows",
+      label: "Iniciar con Windows",
+      description:
+        "Cuando está activado, Caduxo se inicia automáticamente al iniciar sesión en Windows. Usa la entrada de inicio de tu cuenta de usuario, no un servicio de Windows. Puedes desactivarlo en cualquier momento.",
+    },
   },
 
   dashboard: {

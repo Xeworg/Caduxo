@@ -345,6 +345,20 @@ type RootTranslation = {
 				exit_application: string
 			}
 		}
+		windowsStartup: {
+			/**
+			 * W​i​n​d​o​w​s​ ​s​t​a​r​t​u​p
+			 */
+			sectionTitle: string
+			/**
+			 * S​t​a​r​t​ ​w​i​t​h​ ​W​i​n​d​o​w​s
+			 */
+			label: string
+			/**
+			 * W​h​e​n​ ​e​n​a​b​l​e​d​,​ ​C​a​d​u​x​o​ ​s​t​a​r​t​s​ ​a​u​t​o​m​a​t​i​c​a​l​l​y​ ​w​h​e​n​ ​y​o​u​ ​s​i​g​n​ ​i​n​ ​t​o​ ​W​i​n​d​o​w​s​.​ ​T​h​i​s​ ​u​s​e​s​ ​y​o​u​r​ ​u​s​e​r​ ​a​c​c​o​u​n​t​'​s​ ​s​t​a​r​t​u​p​ ​e​n​t​r​y​,​ ​n​o​t​ ​a​ ​W​i​n​d​o​w​s​ ​s​e​r​v​i​c​e​.​ ​Y​o​u​ ​c​a​n​ ​t​u​r​n​ ​i​t​ ​o​f​f​ ​a​t​ ​a​n​y​ ​t​i​m​e​.
+			 */
+			description: string
+		}
 	}
 	dashboard: {
 		/**
@@ -5039,6 +5053,20 @@ export type TranslationFunctions = {
 				 */
 				exit_application: () => LocalizedString
 			}
+		}
+		windowsStartup: {
+			/**
+			 * Windows startup
+			 */
+			sectionTitle: () => LocalizedString
+			/**
+			 * Start with Windows
+			 */
+			label: () => LocalizedString
+			/**
+			 * When enabled, Caduxo starts automatically when you sign in to Windows. This uses your user account's startup entry, not a Windows service. You can turn it off at any time.
+			 */
+			description: () => LocalizedString
 		}
 	}
 	dashboard: {
