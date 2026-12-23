@@ -104,6 +104,36 @@ npm run tauri build
 | MSI installer | `bundle/msi/Caduxo_0.1.0_x64.msi` | Standard Windows installer |
 | NSIS installer | `bundle/nsis/Caduxo_0.1.0_x64-setup.exe` | Click-through installer |
 
+### Signed Release and Updater Artifacts (CI)
+
+Normal local and `main` branch builds above are unsigned and do not create
+updater artifacts; the committed `src-tauri/tauri.conf.json` keeps the
+non-secret empty updater placeholder and `createUpdaterArtifacts` remains off.
+The tag workflow (`.github/workflows/build.yml`, `v*` tags) validates the tag
+against `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`,
+requires the repository variable `CADUXO_UPDATER_PUBKEY` plus the secrets
+`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, builds
+with a release-only updater overlay, and publishes the raw signed artifacts and
+`latest.json` as GitHub Release assets alongside the existing tarball/zip:
+
+- Windows: `Caduxo_<version>_x64-setup.exe` + `.sig` (NSIS, required) and
+  `Caduxo_<version>_x64*.msi` + `.sig` (MSI; Tauri may add a locale suffix such
+  as `_x64_en-US.msi`; collected by wildcard and referenced by actual basename),
+  mapped to `windows-x86_64-nsis`, `windows-x86_64-msi`, and the
+  `windows-x86_64` NSIS fallback.
+- Linux: signed AppImage updater artifact (`Caduxo_<version>_amd64.AppImage` +
+  `.sig`, or `.AppImage.tar.gz` + `.sig` when emitted by the Tauri CLI), mapped
+  to `linux-x86_64-appimage`. Installed deb/rpm packages are not in the updater
+  feed and fail closed without an update offer.
+- `latest.json` attached to the same release for the pinned endpoint
+  `https://github.com/Xeworg/Caduxo/releases/latest/download/latest.json`.
+
+See `docs/updating.md` for runtime update behavior and feed details, and
+`docs/releasing.md` for maintainer key setup, version/tag procedure, asset
+verification, and rollback cautions. No production signing secrets, signed
+build, or published release is verified by local tests; no native Windows
+install/relaunch has been exercised yet.
+
 ---
 
 ## Distribution Options
@@ -339,3 +369,4 @@ The database file is `caduxo.db` (with optional `.db-wal` and `.db-shm` sidecars
 | SQLite | Bundled (via `rusqlite` / `sqlx`) | All platforms |
 | OpenSSL | System package | HTTPS-capable Tauri plugins |
 | `tauri-plugin-autostart` 2.5.0 | Bundled via Cargo | Optional user-session login startup toggle (Windows and Linux) |
+| `tauri-plugin-updater` 2.12.0 | Bundled via Cargo | Signed GitHub Release update check/download/install; feed artifacts produced by the tag workflow (`docs/releasing.md`) |

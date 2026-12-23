@@ -32,12 +32,43 @@ jobs:
           node-version: "24"
           cache: "npm"
 
+      - name: Validate signed release inputs
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          CADUXO_UPDATER_PUBKEY: ${{ vars.CADUXO_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CADUXO_UPDATER_PUBKEY:-}" ]; then
+            echo "::error::Repository variable CADUXO_UPDATER_PUBKEY is required for tag releases"
+            exit 1
+          fi
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY is required for tag releases"
+            exit 1
+          fi
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]; then
+            echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY_PASSWORD is required for tag releases"
+            exit 1
+          fi
+          node scripts/generate-updater-manifest.mjs --check-tag-only --tag "$TAG_NAME" --verify-repo .
+
+      - name: Prepare signed release config
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          CADUXO_UPDATER_PUBKEY: ${{ vars.CADUXO_UPDATER_PUBKEY }}
+        run: node scripts/generate-tauri-release-config.mjs --output "${{ runner.temp }}/tauri.release.conf.json"
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
       - name: Linux — install Tauri build dependencies
         if: runner.os == 'Linux'
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev \
@@ -55,6 +86,7 @@ jobs:
       - name: Linux — install linuxdeploy (AppImage bundler)
         if: runner.os == 'Linux'
         run: |
+          set -euo pipefail
           linuxdeploy_base="https://github.com/linuxdeploy/linuxdeploy/releases/download"
           linuxdeploy_url="$linuxdeploy_base/continuous/linuxdeploy-x86_64.AppImage"
           wget -q -O linuxdeploy.AppImage "$linuxdeploy_url"
@@ -67,12 +99,22 @@ jobs:
       - name: TypeScript / Svelte type check
         run: npm run check
 
-      - name: Tauri production build
+      - name: Tauri production build (branch)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: npm run tauri build
+
+      - name: Tauri production build (signed release)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          CADUXO_UPDATER_PUBKEY: ${{ vars.CADUXO_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm run tauri -- build --config "${{ runner.temp }}/tauri.release.conf.json"
 
       - name: Collect Linux bundle artifacts
         if: runner.os == 'Linux'
         run: |
+          set -euo pipefail
           mkdir -p artifacts
           cp src-tauri/target/release/caduxo artifacts/
           cp src-tauri/target/release/bundle/deb/*.deb artifacts/
@@ -84,6 +126,7 @@ jobs:
       - name: Collect Windows bundle artifacts
         if: runner.os == 'Windows'
         run: |
+          $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Path artifacts -Force
           Copy-Item `
             src-tauri\target\release\Caduxo.exe `
@@ -98,11 +141,108 @@ jobs:
             -DestinationPath ${{ matrix.tarball }}
         shell: powershell
 
+      - name: Collect Linux updater artifacts
+        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          appimage_dir="src-tauri/target/release/bundle/appimage"
+          stage="updater-assets/linux-x86_64-appimage"
+          mkdir -p "$stage"
+          shopt -s nullglob
+          artifact=""
+          for candidate in "$appimage_dir"/*.AppImage "$appimage_dir"/*.AppImage.tar.gz; do
+            if [ -f "$candidate" ]; then
+              if [ -s "${candidate}.sig" ]; then
+                artifact="$candidate"
+                break
+              fi
+              alt=""
+              case "$candidate" in
+                *.AppImage)
+                  alt="${candidate%.AppImage}.sig"
+                  ;;
+                *.AppImage.tar.gz)
+                  alt="${candidate%.AppImage.tar.gz}.sig"
+                  ;;
+              esac
+              if [ -n "$alt" ] && [ -s "$alt" ]; then
+                artifact="$candidate"
+                break
+              fi
+            fi
+          done
+          if [ -z "$artifact" ]; then
+            echo "::error::Expected a signed Linux AppImage updater artifact (.AppImage.sig or .AppImage.tar.gz.sig) in $appimage_dir"
+            ls -la "$appimage_dir" || true
+            exit 1
+          fi
+          sig="${artifact}.sig"
+          if [ ! -s "$sig" ]; then
+            case "$artifact" in
+              *.AppImage)
+                sig="${artifact%.AppImage}.sig"
+                ;;
+              *.AppImage.tar.gz)
+                sig="${artifact%.AppImage.tar.gz}.sig"
+                ;;
+            esac
+          fi
+          if [ ! -s "$sig" ]; then
+            echo "::error::Missing or empty Linux AppImage updater signature for $artifact"
+            exit 1
+          fi
+          cp "$artifact" "$stage/$(basename "$artifact")"
+          cp "$sig" "$stage/$(basename "$artifact").sig"
+          echo "Collected Linux updater artifacts: $(basename "$artifact") and $(basename "$artifact").sig"
+
+      - name: Collect Windows updater artifacts
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Find-SignaturePath([string]$ArtifactPath) {
+            $appended = "$ArtifactPath.sig"
+            if (Test-Path -LiteralPath $appended -PathType Leaf) { return $appended }
+            $replaced = [System.IO.Path]::ChangeExtension($ArtifactPath, '.sig')
+            if (Test-Path -LiteralPath $replaced -PathType Leaf) { return $replaced }
+            return $null
+          }
+          function Stage-UpdaterArtifact([string]$ArtifactPath, [string]$DestinationDir) {
+            if (-not (Test-Path -LiteralPath $ArtifactPath -PathType Leaf) -or (Get-Item -LiteralPath $ArtifactPath).Length -le 0) {
+              throw "Missing or empty updater artifact: $ArtifactPath"
+            }
+            $signaturePath = Find-SignaturePath $ArtifactPath
+            if (-not $signaturePath -or (Get-Item -LiteralPath $signaturePath).Length -le 0) {
+              throw "Missing or empty updater signature for $ArtifactPath"
+            }
+            New-Item -ItemType Directory -Path $DestinationDir -Force | Out-Null
+            $artifactName = [System.IO.Path]::GetFileName($ArtifactPath)
+            Copy-Item -LiteralPath $ArtifactPath -Destination (Join-Path $DestinationDir $artifactName) -ErrorAction Stop
+            Copy-Item -LiteralPath $signaturePath -Destination (Join-Path $DestinationDir "$artifactName.sig") -ErrorAction Stop
+          }
+          $nsis = @(Get-ChildItem -Path 'src-tauri\target\release\bundle\nsis' -Filter '*-setup.exe' -File -ErrorAction Stop)
+          if ($nsis.Count -ne 1) { throw "Expected exactly one NSIS setup installer in bundle\nsis" }
+          Stage-UpdaterArtifact $nsis[0].FullName 'updater-assets\windows-x86_64-nsis'
+          $msi = @(Get-ChildItem -Path 'src-tauri\target\release\bundle\msi' -Filter '*.msi' -File -ErrorAction Stop)
+          if ($msi.Count -ne 1) { throw "Expected exactly one MSI installer in bundle\msi" }
+          Stage-UpdaterArtifact $msi[0].FullName 'updater-assets\windows-x86_64-msi'
+          Write-Host "Collected Windows updater artifacts: $($nsis[0].Name), $($msi[0].Name)"
+
       - name: Upload bundle artifacts
         uses: actions/upload-artifact@v6
         with:
           name: caduxo-bundles-${{ runner.os }}
           path: ${{ matrix.tarball }}
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload updater artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v6
+        with:
+          name: caduxo-updater-${{ runner.os }}
+          path: updater-assets
           retention-days: 14
           if-no-files-found: error
 
@@ -114,6 +254,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
       - name: Download build artifacts
         uses: actions/download-artifact@v6
         with:
@@ -121,8 +271,81 @@ jobs:
           pattern: caduxo-bundles-*
           merge-multiple: true
 
+      - name: Download updater artifacts
+        uses: actions/download-artifact@v6
+        with:
+          path: updater-assets
+          pattern: caduxo-updater-*
+          merge-multiple: true
+
+      - name: Build signed updater manifest and release assets
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          REPO_NAME: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          node scripts/generate-updater-manifest.mjs --check-tag-only --tag "$TAG_NAME" --verify-repo .
+
+          nsis_exe="$(find updater-assets -type f -path '*windows-x86_64-nsis/*-setup.exe' -print -quit)"
+          if [ -z "$nsis_exe" ] || [ ! -s "$nsis_exe" ]; then
+            echo "::error::Missing Windows NSIS updater artifact"
+            exit 1
+          fi
+          nsis_sig="${nsis_exe}.sig"
+          if [ ! -s "$nsis_sig" ]; then
+            echo "::error::Missing Windows NSIS updater signature"
+            exit 1
+          fi
+
+          msi="$(find updater-assets -type f -path '*windows-x86_64-msi/*.msi' -print -quit)"
+          if [ -z "$msi" ] || [ ! -s "$msi" ]; then
+            echo "::error::Missing Windows MSI updater artifact"
+            exit 1
+          fi
+          msi_sig="${msi}.sig"
+          if [ ! -s "$msi_sig" ]; then
+            echo "::error::Missing Windows MSI updater signature"
+            exit 1
+          fi
+
+          appimage="$(find updater-assets -type f \( -name '*.AppImage' -o -name '*.AppImage.tar.gz' \) -path '*linux-x86_64-appimage*' -print -quit)"
+          if [ -z "$appimage" ] || [ ! -s "$appimage" ]; then
+            echo "::error::Missing Linux AppImage updater artifact"
+            exit 1
+          fi
+          appimage_sig="${appimage}.sig"
+          if [ ! -s "$appimage_sig" ]; then
+            echo "::error::Missing Linux AppImage updater signature"
+            exit 1
+          fi
+
+          notes_file="$RUNNER_TEMP/latest-json-notes.txt"
+          # Annotated tag objects supply notes; lightweight tags fall back via git cat-file -t check.
+          node scripts/generate-updater-manifest.mjs --tag-notes --tag "$TAG_NAME" --repo-root . --output "$notes_file"
+          pub_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          cp "$nsis_exe" "$nsis_sig" "$msi" "$msi_sig" "$appimage" "$appimage_sig" release-assets/
+          node scripts/generate-updater-manifest.mjs \
+            --tag "$TAG_NAME" \
+            --repo "$REPO_NAME" \
+            --notes-file "$notes_file" \
+            --pub-date "$pub_date" \
+            --verify-repo . \
+            --platform "windows-x86_64-nsis=$nsis_exe=$nsis_sig" \
+            --platform "windows-x86_64=$nsis_exe=$nsis_sig" \
+            --platform "windows-x86_64-msi=$msi=$msi_sig" \
+            --platform "linux-x86_64-appimage=$appimage=$appimage_sig" \
+            --require-platform windows-x86_64-nsis \
+            --require-platform windows-x86_64 \
+            --require-platform windows-x86_64-msi \
+            --require-platform linux-x86_64-appimage \
+            --output release-assets/latest.json
+          test -s release-assets/latest.json
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: release-assets/*
