@@ -13,6 +13,40 @@ const es: BaseTranslation = {
     settings: "Configuración",
   },
 
+  shell: {
+    brandAria: "Caduxo — ir al panel",
+    navGroups: {
+      operation: "Operación",
+      data: "Datos",
+    },
+    nav: {
+      sections: "Secciones",
+      locations: "Ubicaciones",
+    },
+    store: {
+      caption: "Sucursal",
+      changeAria: "Cambiar sucursal: {name}",
+      menuAria: "Sucursales",
+      none: "Sin sucursales",
+      loading: "Cargando sucursales…",
+      inactive: "Inactiva",
+      loadError: "No se pudieron cargar las sucursales.",
+      saveError: "No se pudo cambiar de sucursal: {msg}",
+      noStoresHint: "Crea una sucursal desde Ubicaciones.",
+    },
+    scan: {
+      formAria: "Buscar por código de barras",
+      inputAria: "Código de barras o SKU",
+      placeholder: "Escanea o escribe un código de barras…",
+      submit: "Buscar",
+      searching: "Buscando…",
+      empty: "Ingresa o escanea un código de barras.",
+      error: "Error en la búsqueda: {msg}",
+      noLots:
+        "El producto {sku} existe, pero no tiene lotes activos en la sucursal seleccionada.",
+    },
+  },
+
   common: {
     loading: "Cargando…",
     loadingWithDots: "Cargando…",

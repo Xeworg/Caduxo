@@ -165,7 +165,7 @@
     {min}
     {max}
     {step}
-    class="input {sizeClass} {invalidClass} motion-reduce:transition-none w-full"
+    class="input cx-input {sizeClass} {invalidClass} motion-reduce:transition-none w-full"
     aria-label={ariaLabel}
     aria-describedby={effectiveDescribedBy}
     aria-invalid={invalid ? "true" : undefined}
@@ -178,3 +178,34 @@
     <p class="label" id={helperId}>{helper}</p>
   {/if}
 </fieldset>
+
+<style>
+  .cx-input {
+    border-color: var(--app-field-line);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    transition:
+      border-color var(--duration-fast) var(--ease-out-soft),
+      box-shadow var(--duration-fast) var(--ease-out-soft);
+  }
+
+  .cx-input::placeholder {
+    color: var(--app-muted-65);
+    opacity: 1;
+  }
+
+  .cx-input:focus-visible {
+    border-color: var(--color-primary);
+    box-shadow: var(--app-shadow-focus);
+    outline: none;
+  }
+
+  .cx-input.input-error {
+    border-color: var(--color-error);
+  }
+
+  .cx-input.input-error:focus-visible {
+    box-shadow: var(--app-shadow-focus-error);
+  }
+</style>

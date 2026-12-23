@@ -83,7 +83,7 @@
 
 <section
   {id}
-  class="card bg-base-100 {toneClass} shadow-sm"
+  class="card cx-card bg-base-100 {toneClass} shadow-sm"
   role={isRegion ? "region" : undefined}
   aria-labelledby={isRegion ? rest["aria-labelledby"] : undefined}
   aria-label={!isRegion ? rest["aria-label"] : undefined}
@@ -106,3 +106,12 @@
     {/if}
   </div>
 </section>
+
+<style>
+  .cx-card {
+    border-width: var(--border);
+    border-style: solid;
+    border-radius: var(--radius-box);
+    box-shadow: var(--app-shadow-card);
+  }
+</style>

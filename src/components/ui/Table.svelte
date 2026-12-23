@@ -118,7 +118,7 @@
   <div class="overflow-x-auto scrollbar-thin scrollbar-thumb-base-300">
     <table
       {id}
-      class={tableClasses}
+      class="{tableClasses} cx-table"
       aria-label={!caption ? ariaLabel : undefined}
       aria-describedby={describedBy}
     >
@@ -143,7 +143,7 @@
 {:else}
   <table
     {id}
-    class={tableClasses}
+    class="{tableClasses} cx-table"
     aria-label={!caption ? ariaLabel : undefined}
     aria-describedby={describedBy}
   >
@@ -165,3 +165,18 @@
     {/if}
   </table>
 {/if}
+
+<style>
+  .cx-table :global(thead th) {
+    background: var(--color-base-200);
+    color: var(--app-muted);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .cx-table :global(tbody td) {
+    border-bottom: 1px solid var(--app-line);
+  }
+</style>

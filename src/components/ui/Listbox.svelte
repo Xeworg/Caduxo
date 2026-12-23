@@ -479,10 +479,12 @@
     justify-content: space-between;
     gap: 8px;
     padding: 7px 10px;
-    border: 1px solid var(--color-base-300);
+    border: 1px solid var(--app-field-line);
     border-radius: 8px;
     background: var(--color-base-100);
-    transition: border-color 0.15s, box-shadow 0.15s;
+    transition:
+      border-color var(--duration-fast) var(--ease-out-soft),
+      box-shadow var(--duration-fast) var(--ease-out-soft);
     width: 100%;
     box-sizing: border-box;
     font-family: inherit;
@@ -499,7 +501,7 @@
   .lb-trigger:focus,
   .lb-trigger:focus-visible {
     border-color: var(--color-primary);
-    box-shadow: 0 0 0 3px color-mix(in oklch, var(--color-primary) 15%, transparent);
+    box-shadow: var(--app-shadow-focus);
     outline: none;
   }
 
@@ -514,7 +516,7 @@
   }
 
   .lb-trigger.lb-invalid:focus {
-    box-shadow: 0 0 0 3px color-mix(in oklch, var(--color-error) 20%, transparent);
+    box-shadow: var(--app-shadow-focus-error);
   }
 
   /* Sizes ─────────────────────────────────────────────────────────────────── */
@@ -541,9 +543,9 @@
   }
 
   .lb-caret {
-    color: color-mix(in oklch, var(--color-base-content) 50%, transparent);
+    color: var(--app-muted-65);
     flex-shrink: 0;
-    transition: transform 0.15s;
+    transition: transform var(--duration-fast) var(--ease-out-soft);
   }
 
   .lb-caret--open {
@@ -558,9 +560,9 @@
     max-height: 260px;
     overflow-y: auto;
     background: var(--color-base-100);
-    border: 1px solid var(--color-base-200);
+    border: 1px solid var(--color-base-300);
     border-radius: 10px;
-    box-shadow: 0 8px 24px color-mix(in oklch, var(--color-base-content) 13%, transparent);
+    box-shadow: var(--app-shadow-pop);
     padding: 4px 0;
   }
 
@@ -576,7 +578,7 @@
     margin: 0 4px;
     font-size: 0.88rem;
     color: var(--color-base-content);
-    transition: background 0.1s;
+    transition: background-color var(--duration-fast) var(--ease-out-soft);
     user-select: none;
   }
 

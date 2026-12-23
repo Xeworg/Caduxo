@@ -13,6 +13,40 @@ const en: BaseTranslation = {
     settings: "Configuration",
   },
 
+  shell: {
+    brandAria: "Caduxo — go to dashboard",
+    navGroups: {
+      operation: "Operations",
+      data: "Data",
+    },
+    nav: {
+      sections: "Sections",
+      locations: "Locations",
+    },
+    store: {
+      caption: "Store",
+      changeAria: "Change store: {name}",
+      menuAria: "Stores",
+      none: "No stores",
+      loading: "Loading stores…",
+      inactive: "Inactive",
+      loadError: "Could not load stores.",
+      saveError: "Could not change store: {msg}",
+      noStoresHint: "Create a store from Locations.",
+    },
+    scan: {
+      formAria: "Search by barcode",
+      inputAria: "Barcode or SKU",
+      placeholder: "Scan or type a barcode…",
+      submit: "Search",
+      searching: "Searching…",
+      empty: "Enter or scan a barcode.",
+      error: "Search failed: {msg}",
+      noLots:
+        "Product {sku} exists but has no active lots in the selected store.",
+    },
+  },
+
   common: {
     loading: "Loading…",
     loadingWithDots: "Loading…",
