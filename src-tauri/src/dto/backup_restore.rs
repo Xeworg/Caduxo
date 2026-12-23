@@ -18,7 +18,7 @@ pub struct BackupResult {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreInput {
-    /// Absolute path to the backup file to restore.
+    /// Absolute path to the `.cadbk` package or raw SQLite backup to restore.
     pub backup_path: String,
     /// User must explicitly confirm this is a destructive operation.
     pub confirmed: bool,
@@ -28,7 +28,8 @@ pub struct RestoreInput {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreValidation {
-    /// Whether the file appears to be a valid SQLite database.
+    /// Whether the raw backup or verified package payload appears to be a valid
+    /// SQLite database.
     pub is_valid_sqlite: bool,
     /// Whether all expected Caduxo tables are present.
     pub has_expected_schema: bool,
@@ -45,7 +46,8 @@ pub struct RestoreValidation {
     pub check_codes: Vec<Option<String>>,
     /// The schema version detected in the backup, if readable.
     pub detected_schema_version: Option<i64>,
-    /// Whether the backup passed all checks and is safe to restore.
+    /// Whether the backup (package or raw SQLite) passed all checks and is safe
+    /// to restore.
     pub can_restore: bool,
     /// Whether restoring this backup requires migrating an older supported
     /// Caduxo schema to the latest schema before replacing active data.

@@ -3,6 +3,7 @@
 //! Services call domain functions and repositories. They handle transactions,
 //! logging points, and business error selection. No direct SQL or UI code.
 
+pub mod backup_format;
 pub mod backup_restore;
 pub mod categories;
 pub mod csv_io;

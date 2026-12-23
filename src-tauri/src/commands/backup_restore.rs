@@ -21,8 +21,10 @@ fn resolve_locale(locale: Option<String>) -> Locale {
     locale.as_deref().map(Locale::parse).unwrap_or(Locale::En)
 }
 
-/// Exports a copy of the active database to `destination` and returns the path,
-/// byte count, and schema version at the time of backup.
+/// Exports the active database as a complete `.cadbk` package (format v1) to
+/// `destination` and returns the path, package byte count, and schema version
+/// at the time of backup. The package contains one standalone SQLite snapshot
+/// produced with `VACUUM INTO`, integrating committed WAL records.
 #[tauri::command]
 pub async fn export_backup(
     state: State<'_, AppState>,
@@ -30,13 +32,15 @@ pub async fn export_backup(
 ) -> Result<BackupResult, CommandError> {
     let dest = PathBuf::from(&destination);
     let active_db_path = state.pool_path();
-    service::export_backup(&active_db_path, &dest)
+    service::export_packaged_backup(&active_db_path, &dest)
         .await
         .map_err(AppError::into)
 }
 
-/// Validates a backup file before a restore. Performs header check, schema
-/// verification, and bounded integrity check without modifying the backup file.
+/// Validates a backup file before a restore. Recognizes `.cadbk` packages by
+/// package magic (verifying frame bounds and materializing the payload in
+/// private scratch) or raw SQLite backups by their SQLite header, without
+/// modifying the backup file.
 #[tauri::command]
 pub async fn validate_backup(backup_path: String) -> Result<RestoreValidation, CommandError> {
     let path = PathBuf::from(&backup_path);
@@ -45,7 +49,8 @@ pub async fn validate_backup(backup_path: String) -> Result<RestoreValidation, C
         .map_err(AppError::into)
 }
 
-/// Restores the database from a validated backup file.
+/// Restores the database from a validated backup file (`.cadbk` package or raw
+/// SQLite, including supported legacy schemas).
 ///
 /// Requires `confirmed: true` in the input to proceed. This is the explicit
 /// destructive-confirmation gate.

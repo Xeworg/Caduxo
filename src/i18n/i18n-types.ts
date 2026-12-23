@@ -3096,9 +3096,14 @@ type RootTranslation = {
 		 */
 		includesQ: string
 		/**
-		 * F​u​l​l​ ​d​a​t​a​b​a​s​e​ ​c​o​p​y​ ​i​n​c​l​u​d​i​n​g​ ​a​l​l​ ​s​t​o​r​e​s​,​ ​p​r​o​d​u​c​t​s​,​ ​e​x​p​i​r​y​ ​l​o​t​s​,​ ​c​a​t​e​g​o​r​i​e​s​,​ ​s​e​t​t​i​n​g​s​,​ ​a​n​d​ ​h​i​s​t​o​r​y​.
+		 * A​ ​c​o​m​p​l​e​t​e​ ​s​t​a​n​d​a​l​o​n​e​ ​S​Q​L​i​t​e​ ​s​n​a​p​s​h​o​t​ ​i​n​c​l​u​d​i​n​g​ ​a​l​l​ ​s​t​o​r​e​s​,​ ​p​r​o​d​u​c​t​s​,​ ​e​x​p​i​r​y​ ​l​o​t​s​,​ ​c​a​t​e​g​o​r​i​e​s​,​ ​s​e​t​t​i​n​g​s​,​ ​a​n​d​ ​h​i​s​t​o​r​y​,​ ​p​a​c​k​a​g​e​d​ ​a​s​ ​o​n​e​ ​.​c​a​d​b​k​ ​f​i​l​e​.​ ​C​o​m​m​i​t​t​e​d​ ​W​A​L​ ​d​a​t​a​ ​i​s​ ​i​n​t​e​g​r​a​t​e​d​ ​i​n​t​o​ ​t​h​e​ ​d​a​t​a​b​a​s​e​;​ ​n​o​ ​r​a​w​ ​W​A​L​ ​f​i​l​e​ ​i​s​ ​b​u​n​d​l​e​d​.
 		 */
 		includesA: string
+		/**
+		 * W​h​i​c​h​ ​b​a​c​k​u​p​ ​f​o​r​m​a​t​s​ ​a​r​e​ ​s​u​p​p​o​r​t​e​d​?
+		 */
+		formatsQ: string
+		formatsA: string
 		/**
 		 * H​o​w​ ​o​f​t​e​n​ ​s​h​o​u​l​d​ ​I​ ​b​a​c​k​ ​u​p​?
 		 */
@@ -3176,6 +3181,11 @@ type RootTranslation = {
 			foreignKeyCheckFailed: string
 			sourceSidecarsPresent: RequiredParams<'sidecars'>
 			legacyUpgradeRequired: RequiredParams<'from' | 'to'>
+			packageValid: string
+			packageHeaderInvalid: string
+			packageVersionUnsupported: string
+			packageLengthMismatch: string
+			packageChecksumMismatch: string
 		}
 	}
 	csvImport: {
@@ -8015,9 +8025,14 @@ export type TranslationFunctions = {
 		 */
 		includesQ: () => LocalizedString
 		/**
-		 * Full database copy including all stores, products, expiry lots, categories, settings, and history.
+		 * A complete standalone SQLite snapshot including all stores, products, expiry lots, categories, settings, and history, packaged as one .cadbk file. Committed WAL data is integrated into the database; no raw WAL file is bundled.
 		 */
 		includesA: () => LocalizedString
+		/**
+		 * Which backup formats are supported?
+		 */
+		formatsQ: () => LocalizedString
+		formatsA: () => LocalizedString
 		/**
 		 * How often should I back up?
 		 */
@@ -8092,6 +8107,11 @@ export type TranslationFunctions = {
 			foreignKeyCheckFailed: () => LocalizedString
 			sourceSidecarsPresent: (arg: { sidecars: unknown }) => LocalizedString
 			legacyUpgradeRequired: (arg: { from: unknown, to: unknown }) => LocalizedString
+			packageValid: () => LocalizedString
+			packageHeaderInvalid: () => LocalizedString
+			packageVersionUnsupported: () => LocalizedString
+			packageLengthMismatch: () => LocalizedString
+			packageChecksumMismatch: () => LocalizedString
 		}
 	}
 	csvImport: {

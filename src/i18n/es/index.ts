@@ -864,8 +864,8 @@ const es: BaseTranslation = {
   backupRestore: {
     pageTitle: "Respaldo y restauración",
     exportSection: "Exportar respaldo",
-    exportDesc: "Crea una copia completa de tu base de datos en la ubicación que elijas. La app permanece abierta y usable durante la exportación.",
-    exportButton: "Exportar base de datos",
+    exportDesc: "Crea un paquete de respaldo .cadbk completo a partir de una instantánea consistente de tu base de datos, incluyendo los datos confirmados que aún están en el registro de escritura anticipada de SQLite. La app permanece abierta y usable durante la exportación.",
+    exportButton: "Exportar respaldo .cadbk",
     exporting: "Exportando…",
     exportSuccess: "Respaldo guardado en {path} ({kb} KB, esquema v{schema}).",
     restoreSection: "Restaurar desde respaldo",
@@ -873,7 +873,7 @@ const es: BaseTranslation = {
     restoreDesc: "Esta es una operación destructiva.",
     restoreWarning: "Asegúrate de tener una exportación de tus datos actuales antes de continuar.",
     restoreDangerBanner: "⚠️ Restaurar un respaldo no se puede deshacer. Los datos actuales se reemplazarán permanentemente.",
-    selectBackupFile: "Seleccionar archivo de respaldo para restaurar",
+    selectBackupFile: "Seleccionar archivo de respaldo para restaurar (.cadbk o .db anterior)",
     selecting: "Seleccionando…",
     backupValidated: "✅ Archivo de respaldo validado",
     legacyBackupValidated: "✅ Respaldo antiguo validado — requiere actualización",
@@ -890,11 +890,13 @@ const es: BaseTranslation = {
     chooseDifferentFile: "Elegir un archivo diferente",
     aboutSection: "Acerca de los respaldos",
     includesQ: "¿Qué se incluye?",
-    includesA: "Copia completa de la base de datos incluyendo todas las tiendas, productos, lotes de caducidad, categorías, ajustes e historial.",
+    includesA: "Una instantánea SQLite completa e independiente con todas las tiendas, productos, lotes de caducidad, categorías, ajustes e historial, empaquetada en un solo archivo .cadbk. Los datos confirmados del WAL quedan integrados en la base; no se incluye un archivo WAL sin procesar.",
+    formatsQ: "¿Qué formatos de respaldo se admiten?",
+    formatsA: "Los respaldos .cadbk exportados por Caduxo, además de respaldos anteriores SQLite simples .db, .sqlite y .sqlite3. Las instantáneas automáticas previas a actualizaciones siguen siendo archivos .db simples en la carpeta pre-update-backups de la app.",
     howOftenQ: "¿Con qué frecuencia debo respaldar?",
     howOftenA: "Se recomiendan respaldos regulares antes de cambios importantes como importaciones CSV u operaciones masivas de lotes.",
     whereQ: "¿Dónde debo guardar los respaldos?",
-    whereA: "Cualquier ubicación que elijas — disco externo, carpeta en la nube o directorio local. Los archivos SQLite estándar se pueden abrir con la mayoría de herramientas de bases de datos.",
+    whereA: "Cualquier ubicación que elijas — disco externo, carpeta en la nube o directorio local. Restaura aquí archivos .cadbk o selecciona un respaldo SQLite anterior; los archivos .db antiguos se siguen aceptando.",
     locationQ: "Ubicación actual de la base de datos",
     locationA: "La base de datos activa se almacena en el directorio local de datos de la app. La exportación de respaldo te permite elegir dónde guardar tu copia.",
     // Localized check messages emitted by the backup-restore backend. The
@@ -922,6 +924,12 @@ const es: BaseTranslation = {
         "El respaldo tiene estado pendiente en archivos auxiliares de SQLite ({sidecars}); exporta un respaldo nuevo y autocontenido antes de restaurar.",
       legacyUpgradeRequired:
         "El respaldo antiguo del esquema v{from} se actualizará a v{to} al restaurar",
+      packageValid: "Paquete de respaldo Caduxo válido",
+      packageHeaderInvalid: "El encabezado o los metadatos del paquete de respaldo Caduxo no son válidos",
+      packageVersionUnsupported: "La versión del paquete de respaldo Caduxo no es compatible",
+      packageLengthMismatch: "El paquete de respaldo Caduxo está incompleto o tiene datos sobrantes",
+      packageChecksumMismatch:
+        "La suma de verificación del paquete de respaldo Caduxo no coincide (el archivo está dañado o incompleto)",
     },
   },
 

@@ -227,7 +227,9 @@ The database file is `caduxo.db` (with optional `.db-wal` and `.db-shm` in WAL m
 
 ### Manual backup
 
-Copy `caduxo.db` to a safe location, or use the built-in backup/export function in the application.
+Use **Backup & Restore → Export .cadbk backup** to save one self-contained `caduxo-backup-YYYY-MM-DD.cadbk` package. The file contains a complete standalone SQLite snapshot with committed WAL data integrated (no raw WAL file is bundled), and the app remains open and usable during export. Restore accepts `.cadbk` packages plus older plain SQLite `.db`, `.sqlite`, or `.sqlite3` backups.
+
+Automatic pre-update recovery snapshots remain raw `.db` files under the app data directory's `pre-update-backups/` folder. See [`docs/backups.md`](docs/backups.md) for format, validation, and recovery details.
 
 ---
 
@@ -461,7 +463,9 @@ El archivo de base de datos es `caduxo.db` (con opcionalmente `.db-wal` y `.db-s
 
 ### Respaldo manual
 
-Copiar `caduxo.db` a una ubicación segura, o usar la función de respaldo/exportación integrada en la aplicación.
+Usa **Respaldo y restauración → Exportar respaldo .cadbk** para guardar un paquete autocontenido `caduxo-backup-YYYY-MM-DD.cadbk`. El archivo contiene una instantánea SQLite completa e independiente con los datos confirmados del WAL integrados (sin empaquetar un archivo WAL sin procesar), y la app permanece abierta y usable durante la exportación. La restauración acepta paquetes `.cadbk` y respaldos anteriores SQLite simples `.db`, `.sqlite` o `.sqlite3`.
+
+Las instantáneas automáticas de recuperación previas a actualizaciones siguen siendo archivos `.db` simples en la carpeta `pre-update-backups/` del directorio de datos de la app. Consulta [`docs/backups.md`](docs/backups.md) para ver el formato, la validación y los detalles de recuperación.
 
 ---
 

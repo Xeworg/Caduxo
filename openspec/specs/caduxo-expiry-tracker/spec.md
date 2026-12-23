@@ -1978,6 +1978,56 @@ Staging SHALL create a fresh private writable file before copying source bytes (
 - THEN the guard rejects it rather than relaxing the snapshot contract
 - AND a current-schema snapshot continues to validate and restore through the normal confirmation path
 
+### Requirement: packaged backup format (.cadbk)
+
+Manual interactive backup export SHALL write one bounded version-1 `.cadbk` package frame with a fixed unmistakable magic, an exact supported format version (1), a bounded metadata length, an exact SQLite payload length, and a SHA-256 corruption digest over the framed content. The digest detects corruption, truncation, or trailing bytes only and is not authentication. Package metadata (format version, app version, SQLite schema version, creation timestamp) is informational and SHALL NOT override actual payload validation. A package SHALL contain one standalone SQLite payload and no archive member names, arbitrary extraction paths, compression, raw `-wal` file, or new cryptography. The final extension is `.cadbk`; `.caduxo-backup` was never shipped and is not required as an alias.
+
+Interactive export SHALL generate the one complete payload with the existing `VACUUM INTO` consistent snapshot mechanism so committed records still in WAL are integrated, and the interactive save dialog SHALL default to `caduxo-backup-YYYY-MM-DD.cadbk`. The exporter SHALL stage the payload and package privately with unique attempts in the destination directory, validate/write complete bytes before publishing, survive snapshot/wrap/publish failure with any valid prior destination unchanged, clean only its own staging files, and leave the active database unchanged.
+
+Validation and restore SHALL recognize package content by package magic rather than filename extension. Package preview and confirmed restore SHALL verify frame bounds, exact version, exact payload length, and digest, materialize the verified payload in backend-managed private scratch, and apply the existing SQLite header, schema lineage/version, foreign-key, integrity, sidecar, migration, promotion, and recovery stages to the actual payload. Malformed, unsupported-version, oversized-metadata, truncated, trailing, corrupt, or metadata-inconsistent inputs SHALL be rejected without writing the active database, active pool, or recovery file and without leaving backend scratch files. Confirmed restore SHALL retain explicit confirmation, fresh source revalidation, source immutability, and no mutation of the selected source. Raw SQLite `.db`/`.sqlite`/`.sqlite3` restore (including supported older schemas) and internal raw pre-update `.db` recovery export SHALL remain unchanged; pre-update snapshots SHALL NOT be routed through the packaged default.
+
+#### Scenario: .cadbk export, preview, and confirmed restore retain committed WAL data
+
+- GIVEN an active Caduxo database with a committed record present only in its WAL sidecar
+- WHEN interactive `.cadbk` export runs
+- THEN one version-1 package with exact framed lengths, metadata, and matching SHA-256 digest is written
+- AND its single standalone SQLite payload contains the WAL-only committed record with no bundled raw WAL
+- AND the active source remains unchanged
+- WHEN preview validation runs
+- THEN the package is validated by materialized payload in private scratch and scratch is cleaned up
+- AND the package source bytes remain unchanged
+- WHEN confirmed restore runs
+- THEN explicit confirmation is required, the actual source is revalidated, the verified payload is staged and restored, and recovery retains the previous active database
+- AND no staging or preview scratch files remain
+
+#### Scenario: malformed or corrupt .cadbk packages are rejected everywhere
+
+- GIVEN `.cadbk` inputs with an unknown format version, oversized metadata length, truncated file, trailing bytes, modified metadata, or modified payload digest
+- WHEN validation or confirmed restore runs
+- THEN each is rejected with package-specific validation detail and without writing active data, active pool, recovery data, or the source file
+- AND no preview or restore scratch files remain
+
+#### Scenario: package metadata cannot override actual database checks
+
+- GIVEN a `.cadbk` package whose informational metadata claims a newer schema version while its payload is a supported legacy schema, a non-Caduxo payload, or a corrupt payload
+- WHEN validation runs
+- THEN the actual payload schema/lineage/integrity checks determine detection, upgrade requirement, and restorability
+- AND metadata alone never approves an incompatible or corrupt payload
+
+#### Scenario: legacy raw SQLite and raw pre-update recovery remain compatible
+
+- GIVEN an older plain `.db` backup, a raw SQLite file named with a `.cadbk` extension, and a `.cadbk` package named with a `.db` extension
+- WHEN validation or restore runs
+- THEN raw SQLite files continue through the existing legacy-capable path and packages are recognized by magic regardless of filename
+- AND an automatic pre-update snapshot remains a raw `.db` file in the pre-update backup directory and restores through the normal path
+
+#### Scenario: failed packaging preserves a prior destination and cleans staging
+
+- GIVEN a valid prior destination file and a `.cadbk` export whose snapshot, wrap, or publish step fails
+- WHEN export fails
+- THEN the prior destination bytes and active source remain unchanged
+- AND only the failed attempt's own staging files are removed with no hidden scratch leftovers
+
 ### Requirement: migrations
 
 Caduxo shall preserve existing local data across database schema migrations.

@@ -139,6 +139,11 @@
     foreignKeyCheckFailed: "foreign_key_check_failed",
     sourceSidecarsPresent: "source_sidecars_present",
     legacyUpgradeRequired: "legacy_schema_upgrade_required",
+    packageValid: "package_valid",
+    packageHeaderInvalid: "package_header_invalid",
+    packageVersionUnsupported: "package_version_unsupported",
+    packageLengthMismatch: "package_length_mismatch",
+    packageChecksumMismatch: "package_checksum_mismatch",
   } as const;
 
   /**
@@ -156,6 +161,7 @@
     CHECK_CODES.integrityCheckOk,
     CHECK_CODES.schemaVersionCompatible,
     CHECK_CODES.legacyUpgradeRequired,
+    CHECK_CODES.packageValid,
   ]);
 
   const FAILING_CHECK_CODES = new Set<string>([
@@ -169,6 +175,10 @@
     CHECK_CODES.schemaVersionUnsupported,
     CHECK_CODES.foreignKeyCheckFailed,
     CHECK_CODES.sourceSidecarsPresent,
+    CHECK_CODES.packageHeaderInvalid,
+    CHECK_CODES.packageVersionUnsupported,
+    CHECK_CODES.packageLengthMismatch,
+    CHECK_CODES.packageChecksumMismatch,
   ]);
 
   function checkOk(code: string | null | undefined): boolean | null {
@@ -248,6 +258,16 @@
           to: match?.[2] ?? "?",
         });
       }
+      case CHECK_CODES.packageValid:
+        return $LL.backupRestore.checks.packageValid();
+      case CHECK_CODES.packageHeaderInvalid:
+        return $LL.backupRestore.checks.packageHeaderInvalid();
+      case CHECK_CODES.packageVersionUnsupported:
+        return $LL.backupRestore.checks.packageVersionUnsupported();
+      case CHECK_CODES.packageLengthMismatch:
+        return $LL.backupRestore.checks.packageLengthMismatch();
+      case CHECK_CODES.packageChecksumMismatch:
+        return $LL.backupRestore.checks.packageChecksumMismatch();
       default:
         return fallback;
     }
@@ -488,6 +508,9 @@
       <dl class="info-list">
         <dt>{$LL.backupRestore.includesQ()}</dt>
         <dd>{$LL.backupRestore.includesA()}</dd>
+
+        <dt>{$LL.backupRestore.formatsQ()}</dt>
+        <dd>{$LL.backupRestore.formatsA()}</dd>
 
         <dt>{$LL.backupRestore.howOftenQ()}</dt>
         <dd>{$LL.backupRestore.howOftenA()}</dd>

@@ -862,8 +862,8 @@ const en: BaseTranslation = {
   backupRestore: {
     pageTitle: "Backup & Restore",
     exportSection: "Export backup",
-    exportDesc: "Creates a full copy of your database at a location you choose. The app remains open and usable during export.",
-    exportButton: "Export database",
+    exportDesc: "Creates a complete .cadbk backup package from a consistent snapshot of your database, including committed data still in the SQLite write-ahead log. The app remains open and usable during export.",
+    exportButton: "Export .cadbk backup",
     exporting: "Exporting…",
     exportSuccess: "Backup saved to {path} ({kb} KB, schema v{schema}).",
     restoreSection: "Restore from backup",
@@ -871,7 +871,7 @@ const en: BaseTranslation = {
     restoreDesc: "This is a destructive operation.",
     restoreWarning: "Make sure you have an export of your current data before proceeding.",
     restoreDangerBanner: "⚠️ Restoring a backup cannot be undone. Current data will be permanently replaced.",
-    selectBackupFile: "Select backup file to restore",
+    selectBackupFile: "Select backup file to restore (.cadbk or older .db)",
     selecting: "Selecting…",
     backupValidated: "✅ Backup file validated",
     legacyBackupValidated: "✅ Older backup validated — upgrade required",
@@ -888,11 +888,13 @@ const en: BaseTranslation = {
     chooseDifferentFile: "Choose a different file",
     aboutSection: "About backups",
     includesQ: "What is included?",
-    includesA: "Full database copy including all stores, products, expiry lots, categories, settings, and history.",
+    includesA: "A complete standalone SQLite snapshot including all stores, products, expiry lots, categories, settings, and history, packaged as one .cadbk file. Committed WAL data is integrated into the database; no raw WAL file is bundled.",
+    formatsQ: "Which backup formats are supported?",
+    formatsA: ".cadbk backups exported by Caduxo, plus older plain SQLite .db, .sqlite, and .sqlite3 backups. Automatic pre-update snapshots remain plain .db files in the app's pre-update-backups folder.",
     howOftenQ: "How often should I back up?",
     howOftenA: "Regular backups are recommended before major changes like CSV imports or bulk lot operations.",
     whereQ: "Where should I save backups?",
-    whereA: "Any location you choose — external drive, cloud folder, or local directory. Standard SQLite files can be opened with most database tools.",
+    whereA: "Any location you choose — external drive, cloud folder, or local directory. Restore .cadbk files here, or select an older plain SQLite backup; older .db files are still accepted.",
     locationQ: "Current database location",
     locationA: "The active database is stored in the app's local data directory. The backup export lets you choose where to save your copy.",
     // Localized check messages emitted by the backup-restore backend. The
@@ -920,6 +922,12 @@ const en: BaseTranslation = {
         "Backup has pending SQLite sidecar state ({sidecars}); export a fresh self-contained backup before restoring.",
       legacyUpgradeRequired:
         "Legacy backup schema v{from} will be upgraded to v{to} on restore",
+      packageValid: "Valid Caduxo backup package",
+      packageHeaderInvalid: "Caduxo backup package header or metadata is invalid",
+      packageVersionUnsupported: "Caduxo backup package version is not supported",
+      packageLengthMismatch: "Caduxo backup package is incomplete or has trailing data",
+      packageChecksumMismatch:
+        "Caduxo backup package checksum does not match (file is corrupt or incomplete)",
     },
   },
 
