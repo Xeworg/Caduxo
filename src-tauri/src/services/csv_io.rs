@@ -73,24 +73,42 @@ pub const REASON_CODE_GENERIC_VALIDATION: &str = "generic_validation";
 // Header detection
 // ============================================================
 
-/// Canonical alias -> canonical field name. Lookup is case-insensitive and
-/// ignores non-alphanumeric characters so `Item SKU`, `item_sku`, and
-/// `ITEM-SKU` all map to `sku`.
+/// Folds common accented Latin letters (e.g. Spanish `Descripción` /
+/// `Código de barras`) to ASCII lowercase and drops punctuation and other
+/// non-alphanumeric characters.
+fn fold_header_char(c: char) -> Option<char> {
+    let lowered = c.to_lowercase().next().unwrap_or(c);
+    match lowered {
+        'á' | 'à' | 'ä' | 'â' | 'ã' => Some('a'),
+        'é' | 'è' | 'ë' | 'ê' => Some('e'),
+        'í' | 'ì' | 'ï' | 'î' => Some('i'),
+        'ó' | 'ò' | 'ö' | 'ô' | 'õ' => Some('o'),
+        'ú' | 'ù' | 'ü' | 'û' => Some('u'),
+        'ñ' => Some('n'),
+        'ç' => Some('c'),
+        'ý' | 'ÿ' => Some('y'),
+        _ if lowered.is_ascii_alphanumeric() => Some(lowered),
+        _ => None,
+    }
+}
+
+/// Canonical alias -> canonical field name. Lookup is case-insensitive,
+/// folds common Spanish accents, and ignores non-alphanumeric characters so
+/// `Item SKU`, `item_sku`, `ITEM-SKU`, `Descripción`, and `Código de barras`
+/// all map to their canonical fields.
 fn canonical_field_name(header: &str) -> Option<&'static str> {
-    let normalized: String = header
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .map(|c| c.to_ascii_lowercase())
-        .collect();
+    let normalized: String = header.chars().filter_map(fold_header_char).collect();
 
     match normalized.as_str() {
         "sku" | "code" | "productcode" | "itemcode" | "itemsku" | "ref" | "reference" => {
             Some("sku")
         }
-        "description" | "name" | "productname" | "itemname" | "title" | "label" => {
-            Some("description")
+        "description" | "name" | "productname" | "itemname" | "title" | "label"
+        | "descripcion" => Some("description"),
+        "barcode" | "upc" | "ean" | "gtin" | "codebar" | "primarybarcode"
+        | "codigodebarras" | "codigodebarra" | "codigobarras" | "codbarras" | "coddebarras" => {
+            Some("barcode")
         }
-        "barcode" | "upc" | "ean" | "gtin" | "codebar" | "primarybarcode" => Some("barcode"),
         "category" | "categoriename" | "categoryname" | "type" => Some("category"),
         "unit" | "defaultunit" | "uom" => Some("default_unit"),
         "alertdays"
@@ -1431,6 +1449,313 @@ mod tests {
         assert_eq!(m.description, Some(1));
         // barcode from auto-detection (column 2).
         assert_eq!(m.barcode, Some(2));
+    }
+
+    // ------------------------------------------------------------
+    // Spanish header aliases and accent-insensitive detection
+    // ------------------------------------------------------------
+
+    #[tokio::test]
+    async fn preview_detects_supported_spanish_header_variants(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let pool = fresh_test_pool().await?;
+        let cases = [
+            "SKU,Descripción,Código de barras",
+            "SKU,Descripción,Código de Barra",
+            "SKU,Descripción,Código barras",
+            "SKU,Descripción,Cód. barras",
+            "SKU,Descripción,Cód. de barras",
+            "sku,descripcion,CÓDIGO DE BARRAS",
+        ];
+
+        for (i, header) in cases.iter().enumerate() {
+            let sku = format!("ES-VAR-{i}");
+            let description = format!("Producto {i}");
+            let content = format!("{header}\n{sku},Producto {i},0012345678905\n");
+            let resp = preview_product_csv(
+                &pool,
+                CsvPreviewInput {
+                    content,
+                    mapping: None,
+                },
+            )
+            .await?;
+
+            assert_eq!(resp.mapping_used.sku, Some(0), "header {header:?}");
+            assert_eq!(resp.mapping_used.description, Some(1), "header {header:?}");
+            assert_eq!(resp.mapping_used.barcode, Some(2), "header {header:?}");
+            assert_eq!(resp.total_rows, 1, "header {header:?}");
+            assert_eq!(resp.valid_rows, 1, "header {header:?}");
+            assert_eq!(resp.invalid_rows, 0, "header {header:?}");
+            assert_eq!(resp.rows[0].sku.as_deref(), Some(sku.as_str()));
+            assert_eq!(
+                resp.rows[0].description.as_deref(),
+                Some(description.as_str())
+            );
+            assert_eq!(
+                resp.rows[0].barcode.as_deref(),
+                Some("0012345678905"),
+                "leading-zero barcode must survive preview for header {header:?}"
+            );
+            assert!(matches!(resp.rows[0].status, CsvPreviewRowStatus::Ok));
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn preview_and_import_spanish_barcode_header_with_english_required_fields(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let pool = fresh_test_pool().await?;
+        let content = "SKU,description,Código de barras\nES-BC-001,Leche entera,0012345678905\n";
+
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+
+        assert_eq!(preview.mapping_used.sku, Some(0));
+        assert_eq!(preview.mapping_used.description, Some(1));
+        assert_eq!(preview.mapping_used.barcode, Some(2));
+        assert_eq!(preview.total_rows, 1);
+        assert_eq!(preview.valid_rows, 1);
+        assert_eq!(preview.invalid_rows, 0);
+        assert_eq!(
+            preview.rows[0].barcode.as_deref(),
+            Some("0012345678905"),
+            "Spanish barcode header must populate preview barcode as text"
+        );
+        assert!(matches!(preview.rows[0].status, CsvPreviewRowStatus::Ok));
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+
+        assert_eq!(imported.total_rows, 1);
+        assert_eq!(imported.created, 1);
+        assert_eq!(imported.skipped, 0);
+        assert_eq!(imported.updated, 0);
+        assert_eq!(imported.invalid, 0);
+        assert_eq!(imported.rows[0].barcode, "0012345678905");
+        let product_id = match &imported.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, sku } => {
+                assert_eq!(sku, "ES-BC-001");
+                product_id.clone()
+            }
+            other => panic!("expected Created, got {other:?}"),
+        };
+
+        let barcodes = products_service::list_barcodes(&pool, product_id).await?;
+        assert_eq!(barcodes.len(), 1);
+        assert_eq!(barcodes[0].barcode, "0012345678905");
+
+        match products_service::find_product_by_scan(&pool, "0012345678905").await? {
+            ScanSearchResult::Found { product, .. } => {
+                assert_eq!(product.sku, "ES-BC-001");
+                assert_eq!(product.description, "Leche entera");
+            }
+            other => panic!("scanner lookup must find committed barcode, got {other:?}"),
+        }
+        assert!(
+            matches!(
+                products_service::find_product_by_scan(&pool, "12345678905").await?,
+                ScanSearchResult::NotFound { .. }
+            ),
+            "leading zeros must be preserved, not trimmed or parsed as a number"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn preview_and_import_full_spanish_headers_commits_leading_zero_barcode(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let pool = fresh_test_pool().await?;
+        let content = "SKU,Descripción,Código de barras\nES-ARROZ,Arroz 1kg,0012345678905\n";
+
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+
+        assert_eq!(preview.mapping_used.sku, Some(0));
+        assert_eq!(preview.mapping_used.description, Some(1));
+        assert_eq!(preview.mapping_used.barcode, Some(2));
+        assert_eq!(preview.total_rows, 1);
+        assert_eq!(preview.valid_rows, 1);
+        assert_eq!(preview.invalid_rows, 0);
+        assert_eq!(preview.rows[0].sku.as_deref(), Some("ES-ARROZ"));
+        assert_eq!(preview.rows[0].description.as_deref(), Some("Arroz 1kg"));
+        assert_eq!(
+            preview.rows[0].barcode.as_deref(),
+            Some("0012345678905")
+        );
+        assert!(matches!(preview.rows[0].status, CsvPreviewRowStatus::Ok));
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+
+        assert_eq!(imported.total_rows, 1);
+        assert_eq!(imported.created, 1);
+        assert_eq!(imported.skipped, 0);
+        assert_eq!(imported.updated, 0);
+        assert_eq!(imported.invalid, 0);
+        assert_eq!(imported.rows[0].barcode, "0012345678905");
+        let product_id = match &imported.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, sku } => {
+                assert_eq!(sku, "ES-ARROZ");
+                product_id.clone()
+            }
+            other => panic!("expected Created, got {other:?}"),
+        };
+
+        let barcodes = products_service::list_barcodes(&pool, product_id).await?;
+        assert_eq!(barcodes.len(), 1);
+        assert_eq!(barcodes[0].barcode, "0012345678905");
+        match products_service::find_product_by_scan(&pool, "0012345678905").await? {
+            ScanSearchResult::Found { product, .. } => assert_eq!(product.sku, "ES-ARROZ"),
+            other => panic!("scanner lookup must find committed barcode, got {other:?}"),
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn preserve_english_alias_header_preview_and_import_contract(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::dto::scanner::ScanSearchResult;
+
+        let pool = fresh_test_pool().await?;
+        let content = "sku,name,upc,type,unit,alert_days,notes\n\
+                       ENG-001,Whole Milk,0001112223334,Dairy,L,14,keep cold\n";
+
+        let preview = preview_product_csv(
+            &pool,
+            CsvPreviewInput {
+                content: content.to_string(),
+                mapping: None,
+            },
+        )
+        .await?;
+
+        assert_eq!(
+            preview.headers,
+            vec!["sku", "name", "upc", "type", "unit", "alert_days", "notes"]
+        );
+        assert_eq!(preview.mapping_used.sku, Some(0));
+        assert_eq!(preview.mapping_used.description, Some(1));
+        assert_eq!(preview.mapping_used.barcode, Some(2));
+        assert_eq!(preview.mapping_used.category, Some(3));
+        assert_eq!(preview.mapping_used.default_unit, Some(4));
+        assert_eq!(preview.mapping_used.default_alert_days_before, Some(5));
+        assert_eq!(preview.mapping_used.notes, Some(6));
+        assert_eq!(preview.total_rows, 1);
+        assert_eq!(preview.valid_rows, 1);
+        assert_eq!(preview.invalid_rows, 0);
+        assert_eq!(preview.duplicate_sku_count, 0);
+        assert_eq!(preview.duplicate_barcode_count, 0);
+        assert_eq!(preview.released_sku_count, 0);
+        assert_eq!(preview.released_barcode_count, 0);
+        assert_eq!(preview.missing_required_count, 0);
+
+        let row = &preview.rows[0];
+        assert_eq!(row.row_index, 1);
+        assert_eq!(
+            row.raw,
+            vec![
+                "ENG-001",
+                "Whole Milk",
+                "0001112223334",
+                "Dairy",
+                "L",
+                "14",
+                "keep cold"
+            ]
+        );
+        assert_eq!(row.sku.as_deref(), Some("ENG-001"));
+        assert_eq!(row.description.as_deref(), Some("Whole Milk"));
+        assert_eq!(row.barcode.as_deref(), Some("0001112223334"));
+        assert_eq!(row.category.as_deref(), Some("Dairy"));
+        assert_eq!(row.default_unit.as_deref(), Some("L"));
+        assert_eq!(row.default_alert_days_before, Some(14));
+        assert_eq!(row.notes.as_deref(), Some("keep cold"));
+        assert!(matches!(row.status, CsvPreviewRowStatus::Ok));
+
+        let imported = import_product_csv(
+            &pool,
+            CsvImportInput {
+                content: content.to_string(),
+                mapping: preview.mapping_used.clone(),
+                strategy: ConflictStrategy::Skip,
+            },
+        )
+        .await?;
+
+        assert_eq!(imported.total_rows, 1);
+        assert_eq!(imported.created, 1);
+        assert_eq!(imported.skipped, 0);
+        assert_eq!(imported.updated, 0);
+        assert_eq!(imported.invalid, 0);
+        assert_eq!(imported.rows.len(), 1);
+        assert_eq!(imported.rows[0].row_index, 1);
+        assert_eq!(imported.rows[0].sku, "ENG-001");
+        assert_eq!(imported.rows[0].description, "Whole Milk");
+        assert_eq!(imported.rows[0].barcode, "0001112223334");
+        let product_id = match &imported.rows[0].outcome {
+            CsvImportRowOutcome::Created { product_id, sku } => {
+                assert_eq!(sku, "ENG-001");
+                product_id.clone()
+            }
+            other => panic!("expected Created, got {other:?}"),
+        };
+
+        let barcodes = products_service::list_barcodes(&pool, product_id).await?;
+        assert_eq!(barcodes.len(), 1);
+        assert_eq!(barcodes[0].barcode, "0001112223334");
+        assert!(barcodes[0].is_primary);
+        match products_service::find_product_by_scan(&pool, "0001112223334").await? {
+            ScanSearchResult::Found { product, .. } => {
+                assert_eq!(product.sku, "ENG-001");
+                assert_eq!(product.description, "Whole Milk");
+            }
+            other => panic!("scanner lookup must find committed barcode, got {other:?}"),
+        }
+        match products_service::find_product_by_scan(&pool, "ENG-001").await? {
+            ScanSearchResult::Found { product, .. } => assert_eq!(product.sku, "ENG-001"),
+            other => panic!("scanner lookup must find committed SKU, got {other:?}"),
+        }
+
+        println!(
+            "PRESERVE_ENG created={} skipped={} updated={} invalid={} barcode={}",
+            imported.created,
+            imported.skipped,
+            imported.updated,
+            imported.invalid,
+            barcodes[0].barcode
+        );
+        Ok(())
     }
 
     // ------------------------------------------------------------
