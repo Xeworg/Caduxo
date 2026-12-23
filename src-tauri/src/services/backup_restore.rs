@@ -2,6 +2,8 @@
 //!
 //! Provides:
 //! - `export_backup`: copies the active SQLite database to a destination path.
+//! - `create_pre_update_backup`: writes and validates a WAL-consistent snapshot
+//!   under the application data root before an update.
 //! - `validate_backup`: opens a backup file read-only, checks the SQLite header,
 //!   verifies expected Caduxo tables exist, and runs a bounded integrity check.
 //! - `restore_backup`: validates the backup, closes the active pool, replaces the
@@ -14,8 +16,9 @@
 //! counts (bytes written, schema version) are emitted.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 use tokio::task;
 
@@ -92,6 +95,112 @@ fn push_check(
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────
+
+/// Subdirectory under Caduxo's application data root for pre-update snapshots.
+pub const PRE_UPDATE_BACKUP_DIR: &str = "pre-update-backups";
+
+/// Returns the deterministic pre-update backup directory under `app_data_dir`.
+/// Callers must pass the trusted application data root, never a release- or
+/// user-supplied path.
+pub fn pre_update_backup_dir(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join(PRE_UPDATE_BACKUP_DIR)
+}
+
+/// Creates a validated, WAL-consistent database snapshot before an update.
+///
+/// The snapshot is written through the existing `export_backup` (`VACUUM INTO`)
+/// path into [`pre_update_backup_dir`] with an internally generated, unique
+/// filename (`pre-update-<timestamp>-<uuid>.db`). The active database is only
+/// read and is never modified or restored here. The new file is validated with
+/// `validate_backup` before its [`PathBuf`] is returned; an export or validation
+/// failure removes only this call's unique file and returns an error.
+pub async fn create_pre_update_backup(
+    app_data_dir: &Path,
+    active_db_path: &Path,
+) -> Result<PathBuf, AppError> {
+    if !active_db_path.is_file() {
+        return Err(InfrastructureError::BackupIo(
+            "active database file is missing; pre-update backup aborted".to_string(),
+        )
+        .into());
+    }
+
+    let backup_dir = pre_update_backup_dir(app_data_dir);
+    fs::create_dir_all(&backup_dir).map_err(InfrastructureError::Io)?;
+
+    let destination = allocate_pre_update_backup_path(&backup_dir)?;
+    if let Err(err) = export_backup(active_db_path, &destination).await {
+        remove_failed_pre_update_backup(&destination);
+        return Err(err);
+    }
+
+    match validate_backup(&destination).await {
+        Ok(validation)
+            if validation.can_restore
+                && validation.is_valid_sqlite
+                && validation.has_expected_schema
+                && validation.is_version_compatible =>
+        {
+            tracing::info!(
+                backup = %destination.display(),
+                "Pre-update database backup validated",
+            );
+            Ok(destination)
+        }
+        Ok(validation) => {
+            remove_failed_pre_update_backup(&destination);
+            Err(InfrastructureError::BackupValidation(format!(
+                "pre-update backup failed validation: {}",
+                validation.checks.join("; ")
+            ))
+            .into())
+        }
+        Err(err) => {
+            remove_failed_pre_update_backup(&destination);
+            Err(err)
+        }
+    }
+}
+
+/// Allocates a fresh internally chosen filename inside `backup_dir` without
+/// accepting any caller-supplied name.
+fn allocate_pre_update_backup_path(backup_dir: &Path) -> Result<PathBuf, AppError> {
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+
+    for _ in 0..8 {
+        let candidate = backup_dir.join(format!(
+            "pre-update-{timestamp}-{}.db",
+            uuid::Uuid::new_v4().simple()
+        ));
+        match fs::symlink_metadata(&candidate) {
+            Ok(_) => continue,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(candidate),
+            Err(err) => return Err(InfrastructureError::Io(err).into()),
+        }
+    }
+
+    Err(InfrastructureError::BackupIo(
+        "could not allocate a unique pre-update backup filename".to_string(),
+    )
+    .into())
+}
+
+/// Removes only the unique snapshot path created by this operation after an
+/// export or validation failure. Never touches pre-existing backups or the DB.
+fn remove_failed_pre_update_backup(destination: &Path) {
+    if let Err(err) = fs::remove_file(destination) {
+        if err.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!(
+                error = %err,
+                backup = %destination.display(),
+                "Failed to remove incomplete pre-update backup",
+            );
+        }
+    }
+}
 
 /// Exports a copy of the active database to `destination` and returns the path,
 /// byte count, and schema version at time of backup.
@@ -630,6 +739,97 @@ mod tests {
         Ok(())
     }
 
+    /// Opens the full migrated Caduxo schema in `path` so service-facing
+    /// APIs can seed and verify data without direct table assertions.
+    async fn open_migrated_test_pool(path: &Path) -> DbPool {
+        let pool = crate::db::open_pool(path).await.unwrap();
+        crate::db::run_migrations(&pool).await.unwrap();
+        pool
+    }
+
+    /// Seeds one store, product, and barcode through the public services.
+    async fn seed_service_catalog(pool: &DbPool) -> (String, String) {
+        use crate::dto::products::{ProductBarcodeCreate, ProductCreate};
+        use crate::dto::stores::StoreCreate;
+
+        let store = crate::services::stores::create_store(
+            pool,
+            StoreCreate {
+                name: "Main Store".into(),
+                code: Some("MAIN".into()),
+                notes: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        let product = crate::services::products::create_product(
+            pool,
+            ProductCreate {
+                sku: "SKU-PREUPDATE-001".into(),
+                description: "Seeded pre-update product".into(),
+                category_ids: None,
+                default_unit: None,
+                default_unit_id: None,
+                default_alert_days_before: 30,
+                notes: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        let barcode = crate::services::products::add_barcode(
+            pool,
+            ProductBarcodeCreate {
+                product_id: product.id.clone(),
+                barcode: "7501234567890".into(),
+                barcode_type: None,
+                is_primary: true,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(barcode.is_primary);
+
+        (store.id, product.id)
+    }
+
+    /// Asserts the seeded service-visible state is intact (store count,
+    /// product count, product details, and barcode count).
+    async fn assert_service_catalog_intact(pool: &DbPool, store_id: &str, product_id: &str) {
+        use crate::dto::products::ProductSearchQuery;
+
+        let stores = crate::services::stores::list_stores(pool).await.unwrap();
+        assert_eq!(stores.len(), 1, "store count must stay unchanged");
+        assert_eq!(stores[0].id, store_id);
+
+        let products = crate::services::products::search_products(
+            pool,
+            ProductSearchQuery {
+                query: String::new(),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(products.len(), 1, "product count must stay unchanged");
+        assert_eq!(products[0].id, product_id);
+        assert_eq!(
+            products[0].primary_barcode.as_deref(),
+            Some("7501234567890")
+        );
+
+        let detail = crate::services::products::get_product(pool, product_id.to_string())
+            .await
+            .unwrap();
+        assert_eq!(detail.product.description, "Seeded pre-update product");
+        assert_eq!(
+            detail.barcodes.len(),
+            1,
+            "barcode count must stay unchanged"
+        );
+        assert_eq!(detail.barcodes[0].barcode, "7501234567890");
+    }
+
     #[tokio::test]
     async fn export_backup_writes_file_and_returns_result() {
         let tmp = tempdir().unwrap();
@@ -677,6 +877,167 @@ mod tests {
             .unwrap();
 
         assert_eq!(value, "committed-in-wal");
+    }
+
+    #[tokio::test]
+    async fn pre_update_backup_captures_committed_wal_data_and_is_restorable() {
+        let tmp = tempdir().unwrap();
+        let app_data = tmp.path().join("app-data");
+        let active_db = tmp.path().join("live-caduxo.db");
+
+        // Put the live database in real SQLite WAL mode before the pool opens.
+        let wal = rusqlite::Connection::open(&active_db).unwrap();
+        wal.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
+        drop(wal);
+
+        let pool = open_migrated_test_pool(&active_db).await;
+        let (store_id, product_id) = seed_service_catalog(&pool).await;
+
+        let wal_sidecar = active_db.with_extension("db-wal");
+        assert!(
+            wal_sidecar.exists() && std::fs::metadata(&wal_sidecar).unwrap().len() > 0,
+            "seeded live DB must have committed pages in WAL before backup"
+        );
+
+        let backup_dir = pre_update_backup_dir(&app_data);
+        let snapshot = create_pre_update_backup(&app_data, &active_db)
+            .await
+            .expect("pre-update backup must succeed");
+        assert_eq!(snapshot.parent(), Some(backup_dir.as_path()));
+        assert!(snapshot.is_file(), "snapshot must exist at returned path");
+
+        assert_service_catalog_intact(&pool, &store_id, &product_id).await;
+
+        let validation = validate_backup(&snapshot).await.unwrap();
+        assert!(validation.is_valid_sqlite);
+        assert!(validation.has_expected_schema);
+        assert!(validation.is_version_compatible);
+        assert!(validation.can_restore);
+        assert!(validation
+            .check_codes
+            .iter()
+            .any(|c| c.as_deref() == Some(CHECK_CODE_INTEGRITY_CHECK_OK)));
+
+        // Recoverability through the existing restore workflow onto a separate
+        // temporary database, verified through public service reads.
+        let restore_dir = tempdir().unwrap();
+        let restore_db = restore_dir.path().join("restored.db");
+        let restore_pool = Arc::new(Mutex::new(
+            crate::db::open_pool(&restore_db).await.unwrap(),
+        ));
+        let restore_result = restore_backup(
+            Arc::clone(&restore_pool),
+            &restore_db,
+            RestoreInput {
+                backup_path: snapshot.to_string_lossy().into_owned(),
+                confirmed: true,
+            },
+        )
+        .await
+        .expect("snapshot must restore through existing workflow");
+        assert!(restore_result.schema_version > 0);
+        let restored = restore_pool.lock().await.clone();
+        assert_service_catalog_intact(&restored, &store_id, &product_id).await;
+        restored.close().await;
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn pre_update_backup_attempts_are_unique_and_preserve_existing_backups() {
+        let tmp = tempdir().unwrap();
+        let app_data = tmp.path().join("app-data");
+        let active_db = tmp.path().join("live.db");
+        let pool = open_migrated_test_pool(&active_db).await;
+        let (store_id, product_id) = seed_service_catalog(&pool).await;
+
+        let backup_dir = pre_update_backup_dir(&app_data);
+        std::fs::create_dir_all(&backup_dir).unwrap();
+        let existing_backup = backup_dir.join("existing-backup.db");
+        let existing_bytes = b"pre-existing backup must not be touched";
+        std::fs::write(&existing_backup, existing_bytes).unwrap();
+        let unrelated = backup_dir.join("notes.txt");
+        std::fs::write(&unrelated, b"keep me").unwrap();
+
+        let first = create_pre_update_backup(&app_data, &active_db)
+            .await
+            .unwrap();
+        let second = create_pre_update_backup(&app_data, &active_db)
+            .await
+            .unwrap();
+
+        assert_ne!(first, second, "repeated attempts must use distinct files");
+        for snapshot in [&first, &second] {
+            assert_eq!(snapshot.parent(), Some(backup_dir.as_path()));
+            assert!(snapshot.is_file());
+            let validation = validate_backup(snapshot).await.unwrap();
+            assert!(validation.can_restore);
+        }
+        assert_eq!(std::fs::read(&existing_backup).unwrap(), existing_bytes);
+        assert_eq!(std::fs::read(&unrelated).unwrap(), b"keep me");
+        assert_service_catalog_intact(&pool, &store_id, &product_id).await;
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn pre_update_backup_fails_when_backup_directory_is_blocked() {
+        let tmp = tempdir().unwrap();
+        let app_data = tmp.path().join("app-data");
+        std::fs::create_dir_all(&app_data).unwrap();
+        let blocked_path = pre_update_backup_dir(&app_data);
+        let blocker = b"not a directory";
+        std::fs::write(&blocked_path, blocker).unwrap();
+
+        let active_db = tmp.path().join("live.db");
+        let pool = open_migrated_test_pool(&active_db).await;
+        let (store_id, product_id) = seed_service_catalog(&pool).await;
+
+        let result = create_pre_update_backup(&app_data, &active_db).await;
+        match result {
+            Err(AppError::Infrastructure(InfrastructureError::Io(_))) => {}
+            other => panic!("expected Io infrastructure error, got {other:?}"),
+        }
+        assert!(blocked_path.is_file());
+        assert_eq!(std::fs::read(&blocked_path).unwrap(), blocker);
+        assert_service_catalog_intact(&pool, &store_id, &product_id).await;
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn pre_update_backup_rejects_invalid_snapshot_and_removes_its_partial_file() {
+        let tmp = tempdir().unwrap();
+        let app_data = tmp.path().join("app-data");
+        let active_db = tmp.path().join("non-caduxo.db");
+
+        // Valid SQLite file with no Caduxo schema: export succeeds, validation rejects.
+        {
+            let conn = rusqlite::Connection::open(&active_db).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE unrelated (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO unrelated (value) VALUES ('keep');",
+            )
+            .unwrap();
+        }
+        let active_before = std::fs::read(&active_db).unwrap();
+
+        let backup_dir = pre_update_backup_dir(&app_data);
+        std::fs::create_dir_all(&backup_dir).unwrap();
+        let existing_backup = backup_dir.join("existing-backup.db");
+        let existing_bytes = b"keep existing backup";
+        std::fs::write(&existing_backup, existing_bytes).unwrap();
+
+        let result = create_pre_update_backup(&app_data, &active_db).await;
+        match result {
+            Err(AppError::Infrastructure(InfrastructureError::BackupValidation(_))) => {}
+            other => panic!("expected BackupValidation error, got {other:?}"),
+        }
+
+        let entries: Vec<String> = std::fs::read_dir(&backup_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec!["existing-backup.db".to_string()]);
+        assert_eq!(std::fs::read(&existing_backup).unwrap(), existing_bytes);
+        assert_eq!(std::fs::read(&active_db).unwrap(), active_before);
     }
 
     #[test]
