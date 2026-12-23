@@ -68,6 +68,20 @@
 </script>
 
 <div class="scan-box">
+  <span class="scan-icon" aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.75"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      focusable="false"
+    >
+      <circle cx="11" cy="11" r="7"></circle>
+      <path d="m20 20-3.5-3.5"></path>
+    </svg>
+  </span>
   <input
     type="text"
     class="scan-input"
@@ -99,46 +113,73 @@
     display: flex;
     align-items: center;
     flex: 1;
-    max-width: 400px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .scan-icon {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    display: inline-flex;
+    color: var(--app-muted);
+    pointer-events: none;
+    transform: translateY(-50%);
+  }
+
+  .scan-icon svg {
+    display: block;
+    width: 16px;
+    height: 16px;
   }
 
   .scan-input {
     width: 100%;
-    padding: 8px 40px 8px 12px;
-    border: 2px solid color-mix(in oklch, var(--color-primary) 25%, transparent);
-    border-radius: 8px;
-    font-size: 0.95rem;
-    font-family: inherit;
+    height: 40px;
+    padding: 0 40px 0 36px;
+    border: 1px solid var(--app-field-line);
+    border-radius: var(--radius-field);
     background: var(--color-base-100);
     color: var(--color-base-content);
-    transition: border-color 0.15s, box-shadow 0.15s;
+    font-family: inherit;
+    font-size: 0.875rem;
+    line-height: 1.2;
     outline: none;
+    transition:
+      border-color var(--duration-fast) var(--ease-out-soft),
+      box-shadow var(--duration-fast) var(--ease-out-soft),
+      background-color var(--duration-fast) var(--ease-out-soft);
   }
 
+  .scan-input::placeholder {
+    color: var(--app-muted-65);
+    opacity: 1;
+  }
+
+  .scan-box:focus-within .scan-input,
   .scan-input:focus {
     border-color: var(--color-primary);
-    box-shadow: 0 0 0 3px color-mix(in oklch, var(--color-primary) 12%, transparent);
+    box-shadow: var(--app-shadow-focus);
   }
 
   .scan-input.scanning {
     background: var(--color-base-200);
-    color: color-mix(in oklch, var(--color-base-content) 50%, transparent);
+    color: var(--app-muted);
   }
 
   .scan-input:disabled {
     cursor: default;
   }
 
-  /* Spinner overlay */
   .scan-spinner {
     position: absolute;
-    right: 10px;
+    right: 12px;
     width: 16px;
     height: 16px;
     border: 2px solid var(--color-base-300);
     border-top-color: var(--color-primary);
     border-radius: 50%;
-    animation: spin 0.6s linear infinite;
+    animation: spin calc(var(--duration-slow) + var(--duration-slow)) linear infinite;
     pointer-events: none;
   }
 
@@ -148,17 +189,26 @@
     }
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    .scan-spinner {
+      animation: none;
+    }
+  }
+
   .scan-error {
     position: absolute;
     right: 0;
     top: calc(100% + 4px);
-    background: color-mix(in oklch, var(--color-error) 8%, transparent);
-    border: 1px solid color-mix(in oklch, var(--color-error) 35%, transparent);
-    border-radius: 4px;
-    padding: 4px 8px;
-    font-size: 0.78rem;
-    color: var(--color-error);
-    white-space: nowrap;
     z-index: 10;
+    max-width: min(100%, 420px);
+    padding: 6px 9px;
+    border: 1px solid var(--color-error);
+    border-left-width: 3px;
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    color: var(--app-error-text);
+    font-size: 0.75rem;
+    line-height: 1.4;
+    box-shadow: var(--app-shadow-pop);
   }
 </style>
