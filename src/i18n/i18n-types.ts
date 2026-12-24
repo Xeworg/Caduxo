@@ -4437,6 +4437,19 @@ type RootTranslation = {
 		 * E​x​p​i​r​y​ ​a​l​e​r​t​s
 		 */
 		inAppTitle: string
+		/**
+		 * N​o​t​i​c​e​s
+		 */
+		popoverTitle: string
+		/**
+		 * P​e​n​d​i​n​g​ ​n​o​t​i​f​i​c​a​t​i​o​n​s​:​ ​{​c​o​u​n​t​}
+		 * @param {unknown} count
+		 */
+		bellAria: RequiredParams<'count'>
+		/**
+		 * N​o​ ​p​e​n​d​i​n​g​ ​n​o​t​i​c​e​s​.
+		 */
+		empty: string
 		fallback: {
 			/**
 			 * S​y​s​t​e​m​ ​n​o​t​i​f​i​c​a​t​i​o​n​s​ ​a​r​e​ ​u​n​a​v​a​i​l​a​b​l​e​,​ ​s​o​ ​t​h​i​s​ ​a​l​e​r​t​ ​i​s​ ​s​h​o​w​n​ ​h​e​r​e​.
@@ -9353,6 +9366,18 @@ export type TranslationFunctions = {
 		 * Expiry alerts
 		 */
 		inAppTitle: () => LocalizedString
+		/**
+		 * Notices
+		 */
+		popoverTitle: () => LocalizedString
+		/**
+		 * Pending notifications: {count}
+		 */
+		bellAria: (arg: { count: unknown }) => LocalizedString
+		/**
+		 * No pending notices.
+		 */
+		empty: () => LocalizedString
 		fallback: {
 			/**
 			 * System notifications are unavailable, so this alert is shown here.
