@@ -180,7 +180,9 @@
           <div class="notif-body" role="alert">
             <p class="notif-text">{copy.title}</p>
             <p class="notif-detail">{copy.body}</p>
-            <p class="notif-meta">{fallbackMessage(notice.reason)}</p>
+            {#if notice.reason !== null}
+              <p class="notif-meta">{fallbackMessage(notice.reason)}</p>
+            {/if}
             <div class="notif-action">
               <Button
                 variant="ghost"

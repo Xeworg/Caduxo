@@ -29,6 +29,9 @@ pub struct DueNotificationLot {
     pub expiry_date: String,
     pub alert_days_before: i32,
     pub notification_date: String,
+    /// True when `notification_log` already has a row for this lot on
+    /// `notification_date` (the OS toast already fired today).
+    pub notified_today: bool,
 }
 
 /// One row from the `notification_log` dedup table.

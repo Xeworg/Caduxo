@@ -86,9 +86,10 @@ function resolveLocale(locale?: SupportedLocale): SupportedLocale {
 // ─── Backend command wrappers ──────────────────────────────────────────────────
 
 /**
- * Returns active lots whose alert window contains `today`, excluding any lot
- * already logged for `today`. Defaults to today's local calendar date when
- * `today` is omitted.
+ * Returns active lots whose alert window contains `today`, including lots
+ * already logged for `today` (`notified_today` flags them so the delivery
+ * controller does not dispatch a second OS notification). Defaults to today's
+ * local calendar date when `today` is omitted.
  *
  * `locale` is forwarded to the Rust command so the strict `YYYY-MM-DD`
  * `notification_date` validation reaches the UI in the active locale. When

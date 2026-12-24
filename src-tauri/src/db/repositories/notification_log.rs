@@ -5,8 +5,9 @@
 //!   - The lot becomes due once `today >= expiry_date - alert_days_before`.
 //!   - Expired lots (`expiry_date < today`) stay due: an unresolved expired
 //!     lot is still actionable, so the window has no lower bound.
-//!   - Lots already present in `notification_log` for `today` are excluded so
-//!     we never notify the same lot twice on the same day.
+//!   - Lots already present in `notification_log` for `today` are still
+//!     returned, with `notified_today = true`, so the UI keeps listing them
+//!     while the OS toast is only dispatched once per lot per day.
 //!
 //! `alert_days_before = 0` makes the lot due from its expiry day onward
 //! (expiry day plus every following day while it remains active).
@@ -20,8 +21,9 @@ use crate::dto::notifications::{DueNotificationLot, NotificationLogResponse};
 // ============================================================
 
 /// Returns active lots due on `today` — inside the alert window or already
-/// expired — enriched with product and store context, and excluding any lot
-/// already logged for `today` in `notification_log`.
+/// expired — enriched with product and store context. Every active due lot is
+/// returned; `notified_today` reports whether `notification_log` already has
+/// a row for the lot on `today` so callers can avoid a second OS dispatch.
 ///
 /// `today` MUST be a YYYY-MM-DD date string. Rows are ordered by
 /// `expiry_date ASC` (most urgent first).
@@ -44,19 +46,19 @@ pub async fn list_due_notification_lots(
             el.unit,
             el.expiry_date,
             el.alert_days_before,
-            $1            AS notification_date
+            $1            AS notification_date,
+            EXISTS (
+                SELECT 1
+                FROM notification_log nl
+                WHERE nl.expiry_lot_id = el.id
+                  AND nl.notification_date = $1
+            ) AS notified_today
         FROM expiry_lots AS el
         JOIN products    AS p  ON p.id = el.product_id
         JOIN stores      AS s  ON s.id = el.store_id
         LEFT JOIN store_locations AS sl ON sl.id = el.location_id
         WHERE el.status = 'active'
           AND el.expiry_date <= date($1, '+' || el.alert_days_before || ' days')
-          AND NOT EXISTS (
-              SELECT 1
-              FROM notification_log nl
-              WHERE nl.expiry_lot_id = el.id
-                AND nl.notification_date = $1
-          )
         ORDER BY el.expiry_date ASC, el.created_at ASC
         "#,
     )
@@ -240,6 +242,7 @@ mod tests {
         assert_eq!(rows.len(), 1, "today-expiry active lot must be a candidate");
         assert_eq!(rows[0].lot_id, lot_id);
         assert_eq!(rows[0].notification_date, today);
+        assert!(!rows[0].notified_today, "unlogged lot must not be flagged notified today");
         assert_eq!(rows[0].sku, "NOTIF-001");
         assert_eq!(rows[0].store_name, "S");
         assert_eq!(rows[0].location_name.as_deref(), Some("Fridge"));
@@ -388,7 +391,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_excludes_lot_already_in_notification_log_today(
+    async fn list_includes_lot_already_logged_today_with_notified_flag(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let pool = fresh_test_pool().await?;
         let (store_id, _, product_id) = seed_product_and_store(&pool).await?;
@@ -396,17 +399,24 @@ mod tests {
         let lot_id =
             insert_active_lot(&pool, &product_id, &store_id, None, &today, 7, "active").await?;
 
-        // First call: includes the lot.
+        // First call: includes the lot and it is not yet flagged.
         let rows = super::list_due_notification_lots(&pool, &today).await?;
         assert_eq!(rows.len(), 1);
+        assert!(!rows[0].notified_today, "unlogged lot must not be flagged notified today");
 
-        // Mark shown → second call must exclude it.
+        // Mark shown → today's lot is still returned, flagged as notified.
         super::upsert_notification_log(&pool, &lot_id, &today, &Utc::now().to_rfc3339()).await?;
 
         let rows = super::list_due_notification_lots(&pool, &today).await?;
+        assert_eq!(
+            rows.len(),
+            1,
+            "lot already logged for today must still be returned"
+        );
+        assert_eq!(rows[0].lot_id, lot_id);
         assert!(
-            rows.is_empty(),
-            "lot already logged for today must not appear again"
+            rows[0].notified_today,
+            "lot logged for today must have notified_today = true"
         );
         Ok(())
     }
@@ -431,6 +441,10 @@ mod tests {
             rows.len(),
             1,
             "yesterday's log row must not block today's notification"
+        );
+        assert!(
+            !rows[0].notified_today,
+            "yesterday's log row must not flag the lot as notified today"
         );
         Ok(())
     }
