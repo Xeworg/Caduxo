@@ -1310,7 +1310,9 @@ const en: BaseTranslation = {
 
   notification: {
     titlePrefix: "⚠️ Expiry alert: ",
+    expiredTitlePrefix: "⚠️ Expired product: ",
     bodyTemplate: "{qty} expires on {expiry_date} · {location}",
+    expiredBodyTemplate: "{qty} expired on {expiry_date} · {location}",
     inAppTitle: "Expiry alerts",
     fallback: {
       permissionDenied:

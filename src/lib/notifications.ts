@@ -29,11 +29,13 @@ import { get } from "svelte/store";
 import {
   NOTIFICATION_CHECK_INTERVAL_MS,
   NotificationDeliveryController,
+  localCalendarDate,
   type DueNotificationLot,
   type MarkNotificationShownInput,
   type NotificationMessage,
   type NotificationSnapshot,
 } from "./notificationDelivery.js";
+import { formatNotificationCopy } from "./notificationCopy.js";
 
 export {
   NOTIFICATION_CHECK_INTERVAL_MS,
@@ -48,7 +50,13 @@ export {
 type NotificationTranslations = {
   notification: {
     titlePrefix: () => string;
+    expiredTitlePrefix: () => string;
     bodyTemplate: (args: {
+      qty: string;
+      expiry_date: string;
+      location: string;
+    }) => string;
+    expiredBodyTemplate: (args: {
       qty: string;
       expiry_date: string;
       location: string;
@@ -146,27 +154,15 @@ export async function requestNotificationPermission(): Promise<string> {
 
 // ─── Notification formatting and adapters ─────────────────────────────────────
 
-function formatNotificationBody(
-  translations: NotificationTranslations,
-  lot: DueNotificationLot,
-): string {
-  const location = lot.location_name
-    ? `${lot.store_name} / ${lot.location_name}`
-    : lot.store_name;
-  const qty = `${lot.quantity} ${lot.unit}`;
-  return translations.notification.bodyTemplate({
-    qty,
-    expiry_date: lot.expiry_date,
-    location,
-  });
-}
-
 function formatNotificationMessage(lot: DueNotificationLot): NotificationMessage {
   const translations = currentTranslations();
-  return {
-    title: `${translations.notification.titlePrefix()}${lot.sku}`,
-    body: formatNotificationBody(translations, lot),
-  };
+  const notificationDate = lot.notification_date || localCalendarDate(new Date());
+  return formatNotificationCopy(lot, notificationDate, {
+    titlePrefix: translations.notification.titlePrefix(),
+    expiredTitlePrefix: translations.notification.expiredTitlePrefix(),
+    bodyTemplate: (args) => translations.notification.bodyTemplate(args),
+    expiredBodyTemplate: (args) => translations.notification.expiredBodyTemplate(args),
+  });
 }
 
 /**

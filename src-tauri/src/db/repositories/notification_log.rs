@@ -2,14 +2,14 @@
 //!
 //! The due-notification query implements the alert-window rules:
 //!   - Only `status = 'active'` lots are candidates.
-//!   - The lot must not be expired (`expiry_date >= today`).
-//!   - Today must fall within the inclusive alert window
-//!     `[expiry_date - alert_days_before, expiry_date]`.
+//!   - The lot becomes due once `today >= expiry_date - alert_days_before`.
+//!   - Expired lots (`expiry_date < today`) stay due: an unresolved expired
+//!     lot is still actionable, so the window has no lower bound.
 //!   - Lots already present in `notification_log` for `today` are excluded so
 //!     we never notify the same lot twice on the same day.
 //!
-//! `alert_days_before = 0` reduces the window to a single day (`today`),
-//! which is the correct "due only on expiry day" behavior.
+//! `alert_days_before = 0` makes the lot due from its expiry day onward
+//! (expiry day plus every following day while it remains active).
 
 use sqlx::SqlitePool;
 
@@ -19,9 +19,9 @@ use crate::dto::notifications::{DueNotificationLot, NotificationLogResponse};
 // Due notification candidate query
 // ============================================================
 
-/// Returns active lots whose alert window contains `today`, enriched with
-/// product and store context, and excluding any lot already logged for
-/// `today` in `notification_log`.
+/// Returns active lots due on `today` — inside the alert window or already
+/// expired — enriched with product and store context, and excluding any lot
+/// already logged for `today` in `notification_log`.
 ///
 /// `today` MUST be a YYYY-MM-DD date string. Rows are ordered by
 /// `expiry_date ASC` (most urgent first).
@@ -50,7 +50,6 @@ pub async fn list_due_notification_lots(
         JOIN stores      AS s  ON s.id = el.store_id
         LEFT JOIN store_locations AS sl ON sl.id = el.location_id
         WHERE el.status = 'active'
-          AND el.expiry_date >= $1
           AND el.expiry_date <= date($1, '+' || el.alert_days_before || ' days')
           AND NOT EXISTS (
               SELECT 1
@@ -305,7 +304,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_excludes_expired_lots() -> Result<(), Box<dyn std::error::Error>> {
+    async fn list_includes_expired_lots() -> Result<(), Box<dyn std::error::Error>> {
         let pool = fresh_test_pool().await?;
         let (store_id, _, product_id) = seed_product_and_store(&pool).await?;
         let today = today_str();
@@ -316,25 +315,24 @@ mod tests {
             .format("%Y-%m-%d")
             .to_string();
 
-        // expired yesterday — must not appear even with alert_days_before=30
-        insert_active_lot(
-            &pool,
-            &product_id,
-            &store_id,
-            None,
-            &yesterday,
-            30,
-            "active",
-        )
-        .await?;
-        // expired 30 days ago — must not appear
-        insert_active_lot(&pool, &product_id, &store_id, None, &long_ago, 90, "active").await?;
+        // expired yesterday — stays a candidate regardless of alert_days_before
+        let lot_yesterday =
+            insert_active_lot(&pool, &product_id, &store_id, None, &yesterday, 30, "active")
+                .await?;
+        // expired 30 days ago — stays a candidate too
+        let lot_long_ago =
+            insert_active_lot(&pool, &product_id, &store_id, None, &long_ago, 90, "active").await?;
 
         let rows = super::list_due_notification_lots(&pool, &today).await?;
-        assert!(
-            rows.is_empty(),
-            "expired lots must never be notification candidates"
+        assert_eq!(
+            rows.len(),
+            2,
+            "expired active lots must remain notification candidates"
         );
+        // Ordered by expiry_date ASC: the oldest expired lot comes first.
+        assert_eq!(rows[0].lot_id, lot_long_ago);
+        assert_eq!(rows[1].lot_id, lot_yesterday);
+        assert_eq!(rows[0].notification_date, today);
         Ok(())
     }
 
@@ -356,7 +354,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_alert_days_zero_only_includes_today_expiry(
+    async fn list_alert_days_zero_includes_today_and_expired(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let pool = fresh_test_pool().await?;
         let (store_id, _, product_id) = seed_product_and_store(&pool).await?;
@@ -364,20 +362,28 @@ mod tests {
         let tomorrow = (Utc::now().date_naive() + chrono::Duration::days(1))
             .format("%Y-%m-%d")
             .to_string();
+        let yesterday = (Utc::now().date_naive() - chrono::Duration::days(1))
+            .format("%Y-%m-%d")
+            .to_string();
 
-        // tomorrow + alert_days_before=0 → window is [tomorrow, tomorrow] = no match
+        // tomorrow + alert_days_before=0 → upper bound is today = no match
         insert_active_lot(&pool, &product_id, &store_id, None, &tomorrow, 0, "active").await?;
-        // today + alert_days_before=0 → window is [today, today] = match
+        // today + alert_days_before=0 → expires today = match
         let lot_today =
             insert_active_lot(&pool, &product_id, &store_id, None, &today, 0, "active").await?;
+        // yesterday + alert_days_before=0 → already expired = match
+        let lot_yesterday =
+            insert_active_lot(&pool, &product_id, &store_id, None, &yesterday, 0, "active")
+                .await?;
 
         let rows = super::list_due_notification_lots(&pool, &today).await?;
         assert_eq!(
             rows.len(),
-            1,
-            "only today expiry must match with alert_days=0"
+            2,
+            "today and expired lots must match with alert_days=0"
         );
-        assert_eq!(rows[0].lot_id, lot_today);
+        assert_eq!(rows[0].lot_id, lot_yesterday);
+        assert_eq!(rows[1].lot_id, lot_today);
         Ok(())
     }
 

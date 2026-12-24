@@ -17,6 +17,7 @@
     type NotificationFallbackReason,
     type NotificationSnapshot,
   } from "../lib/notificationDelivery.js";
+  import { formatNotificationCopy } from "../lib/notificationCopy.js";
   import { LL } from "../i18n/i18n-svelte.js";
   import Alert from "./ui/Alert.svelte";
   import Button from "./ui/Button.svelte";
@@ -58,14 +59,12 @@
     }
   }
 
-  function formatBody(lot: DueNotificationLot): string {
-    const location = lot.location_name
-      ? `${lot.store_name} / ${lot.location_name}`
-      : lot.store_name;
-    return $LL.notification.bodyTemplate({
-      qty: `${lot.quantity} ${lot.unit}`,
-      expiry_date: lot.expiry_date,
-      location,
+  function noticeCopy(lot: DueNotificationLot, notificationDate: string) {
+    return formatNotificationCopy(lot, notificationDate, {
+      titlePrefix: $LL.notification.titlePrefix(),
+      expiredTitlePrefix: $LL.notification.expiredTitlePrefix(),
+      bodyTemplate: (args) => $LL.notification.bodyTemplate(args),
+      expiredBodyTemplate: (args) => $LL.notification.expiredBodyTemplate(args),
     });
   }
 </script>
@@ -114,11 +113,9 @@
         {/if}
 
         {#each snapshot.notices as notice (notice.key)}
-          <Alert
-            variant="warning"
-            title={`${$LL.notification.titlePrefix()}${notice.lot.sku}`}
-          >
-            <p>{formatBody(notice.lot)}</p>
+          {@const copy = noticeCopy(notice.lot, notice.notificationDate)}
+          <Alert variant="warning" title={copy.title}>
+            <p>{copy.body}</p>
             <p class="notice-fallback">{fallbackMessage(notice.reason)}</p>
             {#snippet actions()}
               <Button

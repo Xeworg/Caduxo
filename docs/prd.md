@@ -315,10 +315,10 @@ Caduxo v1 keeps notifications local and simple.
 - The app shows alerts inside the dashboard.
 - The app can show operating-system notifications for the current user while the app is running.
 - Notifications are calculated locally from expiry date and alert-days-before.
-- Notification frequency: once per day for each active lot from the alert start date through the expiry date.
+- Notification frequency: once per day for each active lot from the alert start date onward.
 - Alert start date formula: `expiry_date - alert_days_before`.
 - Notifications stop when the lot is marked as resolved or archived.
-- After the expiry date, daily system notifications stop, but expired lots must remain highly visible in the dashboard.
+- Expired lots keep notifying once per day after the expiry date too, until they are marked as resolved or archived; the notification text distinguishes an already expired lot from one that expires on a future date.
 - No WhatsApp, Telegram, email, cloud service, or remote notification channel is required for v1.
 
 ## Engineering safety standards

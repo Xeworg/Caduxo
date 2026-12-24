@@ -1313,7 +1313,9 @@ const es: BaseTranslation = {
 
   notification: {
     titlePrefix: "⚠️ Alerta de caducidad: ",
+    expiredTitlePrefix: "⚠️ Producto caducado: ",
     bodyTemplate: "{qty} caduca el {expiry_date} · {location}",
+    expiredBodyTemplate: "{qty} caducó el {expiry_date} · {location}",
     inAppTitle: "Alertas de caducidad",
     fallback: {
       permissionDenied:

@@ -3,10 +3,10 @@
 //!
 //! Business rules:
 //!   1. Only `active` lots are candidates.
-//!   2. A candidate is due when `today` falls within the inclusive alert window
-//!      `[expiry_date - alert_days_before, expiry_date]`. `alert_days_before = 0`
-//!      reduces the window to a single day (today, which must equal expiry).
-//!   3. Expired lots (`expiry_date < today`) are excluded.
+//!   2. A candidate is due when `today >= expiry_date - alert_days_before`.
+//!      `alert_days_before = 0` makes the lot due from its expiry day onward.
+//!   3. Expired lots (`expiry_date < today`) stay due every day until they are
+//!      resolved or archived.
 //!   4. Lots already logged for `notification_date` are excluded so we don't
 //!      notify the same lot twice on the same day.
 //!   5. `mark_notification_shown` is idempotent for the same (lot, date).
@@ -66,9 +66,10 @@ fn today_str() -> String {
 // Use cases
 // ============================================================
 
-/// Returns active lots whose alert window contains `today`, enriched with
-/// product/store/location context, excluding any lot already logged for
-/// `today`. When `today` is `None`, the current local calendar date is used.
+/// Returns active lots due on `today` — inside the alert window or already
+/// expired — enriched with product/store/location context, excluding any lot
+/// already logged for `today`. When `today` is `None`, the current local
+/// calendar date is used.
 ///
 /// `today` is validated as a strict YYYY-MM-DD date.
 pub async fn list_due_notifications(
@@ -289,14 +290,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_due_excludes_expired_lots() -> Result<(), Box<dyn std::error::Error>> {
+    async fn list_due_includes_expired_lots() -> Result<(), Box<dyn std::error::Error>> {
         let pool = fresh_test_pool().await?;
         let (store_id, _, product_id) = seed_product_and_store(&pool).await?;
         let yesterday = (chrono::Local::now().date_naive() - chrono::Duration::days(1))
             .format("%Y-%m-%d")
             .to_string();
 
-        make_lot(
+        let lot_id = make_lot(
             &pool,
             &product_id,
             &store_id,
@@ -308,7 +309,13 @@ mod tests {
         .await?;
 
         let rows = svc::list_due_notifications(&pool, None).await?;
-        assert!(rows.is_empty(), "yesterday expiry is expired → excluded");
+        assert_eq!(
+            rows.len(),
+            1,
+            "yesterday expiry is expired → still due for notification"
+        );
+        assert_eq!(rows[0].lot_id, lot_id);
+        assert_eq!(rows[0].expiry_date, yesterday);
         Ok(())
     }
 
@@ -357,20 +364,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_due_with_alert_days_zero_only_today() -> Result<(), Box<dyn std::error::Error>> {
+    async fn list_due_with_alert_days_zero_includes_expired(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let pool = fresh_test_pool().await?;
         let (store_id, _, product_id) = seed_product_and_store(&pool).await?;
         let today = today_str();
         let tomorrow = (chrono::Local::now().date_naive() + chrono::Duration::days(1))
             .format("%Y-%m-%d")
             .to_string();
+        let yesterday = (chrono::Local::now().date_naive() - chrono::Duration::days(1))
+            .format("%Y-%m-%d")
+            .to_string();
 
         let lot_today = make_lot(&pool, &product_id, &store_id, None, &today, 0, "active").await?;
         make_lot(&pool, &product_id, &store_id, None, &tomorrow, 0, "active").await?;
+        let lot_expired =
+            make_lot(&pool, &product_id, &store_id, None, &yesterday, 0, "active").await?;
 
         let rows = svc::list_due_notifications(&pool, None).await?;
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].lot_id, lot_today);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].lot_id, lot_expired);
+        assert_eq!(rows[1].lot_id, lot_today);
         Ok(())
     }
 
