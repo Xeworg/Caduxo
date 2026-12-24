@@ -1,9 +1,13 @@
 <script lang="ts">
   import TopbarScan from "./TopbarScan.svelte";
+  import ExpiryNotificationNotice from "./ExpiryNotificationNotice.svelte";
 </script>
 
 <header class="app-topbar">
   <TopbarScan />
+  <div class="topbar-actions">
+    <ExpiryNotificationNotice />
+  </div>
 </header>
 
 <style>
@@ -17,6 +21,13 @@
     padding: 12px 20px;
     background: color-mix(in oklch, var(--color-base-100) 94%, transparent);
     border-bottom: 1px solid var(--color-base-300);
+  }
+
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
   }
 
   @media (max-width: 1024px) {

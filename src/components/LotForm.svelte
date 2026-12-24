@@ -27,6 +27,7 @@
     import DistributionEditor, {
         type DistributionAllocationRow,
     } from "./lot-creation/DistributionEditor.svelte";
+    import { buildLocationOptions } from "../lib/lotFormLocationOptions.js";
     import {
         createExpiryLot,
         createExpiryLotDistributed,
@@ -357,16 +358,14 @@
         ...stores.map((s) => ({ value: s.id, label: s.name })),
     ];
 
-    // Location options omit the "no location" entry when the setting
-    // requires a location — keeps the validation contract intact. When
-    // the location is optional the `value: ""` row is unselectable
-    // history-free (it's a real choice, not a placeholder).
-    $: locationOptions = [
-        ...(!requireInitialLocation
-            ? [{ value: "", label: $LL.lotForm.noLocation() }]
-            : []),
-        ...locations.map((loc) => ({ value: loc.id, label: loc.name })),
-    ];
+    // The picker always carries exactly one `value: ""` row, so the trigger
+    // never falls back to showing the first real location while nothing is
+    // selected: a disabled placeholder when the setting requires a location,
+    // or the selectable "no location" choice when it is optional.
+    $: locationOptions = buildLocationOptions(locations, requireInitialLocation, {
+        noLocation: $LL.lotForm.noLocation(),
+        selectLocation: $LL.lotForm.selectLocation(),
+    });
 
     // ── Submit ─────────────────────────────────────────────────────────────────
 

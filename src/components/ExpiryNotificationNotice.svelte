@@ -1,11 +1,15 @@
 <!--
-  ExpiryNotificationNotice.svelte — in-app expiry alert surface (T5 / S2).
+  ExpiryNotificationNotice.svelte — topbar notification bell + popover
+  (T17 / S13, building on T5 / S2).
 
-  Starts the sequential notification poller on mount and stops it on destroy.
-  Due alerts that could not be delivered/confirmed through the OS toast stay
-  visible here until acknowledged; poll/permission/send/mark failures render a
-  localized, actionable message with a Retry action. No raw backend error text
-  or inventory data is exposed in failure surfaces.
+  Always mounted from AppTopbar. Owns the sequential notification delivery
+  controller: starts it on mount and stops it on destroy, so due alerts are
+  polled even while the popover is closed. The bell badge shows the pending
+  in-app notice count and hides at zero. Opening the popover reveals the same
+  failure/retry and expiry notice content as the previous inline panel:
+  localized title/body/fallback copy, Retry (`controller.checkNow`) and
+  Dismiss (`controller.acknowledge`). No raw backend error text or inventory
+  data is exposed in failure surfaces.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -17,19 +21,55 @@
     type NotificationFallbackReason,
     type NotificationSnapshot,
   } from "../lib/notificationDelivery.js";
+  import { formatNotificationCopy } from "../lib/notificationCopy.js";
+  import { notificationBellState } from "../lib/notificationBell.js";
   import { LL } from "../i18n/i18n-svelte.js";
   import Alert from "./ui/Alert.svelte";
   import Button from "./ui/Button.svelte";
 
+  const POPOVER_ID = "expiry-notifications-popover";
+
   let snapshot = $state<NotificationSnapshot>(initialNotificationSnapshot());
+  let open = $state(false);
+  let bellButton: HTMLButtonElement | undefined = $state();
+  let rootEl: HTMLDivElement | undefined = $state();
 
   const controller = createNotificationDeliveryController((next) => {
     snapshot = next;
   });
 
+  const bell = $derived(
+    notificationBellState(snapshot, (count) =>
+      $LL.notification.bellAria({ count }),
+    ),
+  );
+
   onMount(() => {
     const stop = controller.start();
-    return () => stop();
+
+    function handleDocumentMouseDown(event: MouseEvent) {
+      if (!open) return;
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (rootEl && !rootEl.contains(target)) {
+        open = false;
+      }
+    }
+
+    function handleDocumentKeyDown(event: KeyboardEvent) {
+      if (!open || event.key !== "Escape") return;
+      open = false;
+      bellButton?.focus();
+    }
+
+    document.addEventListener("mousedown", handleDocumentMouseDown, true);
+    document.addEventListener("keydown", handleDocumentKeyDown, true);
+
+    return () => {
+      stop();
+      document.removeEventListener("mousedown", handleDocumentMouseDown, true);
+      document.removeEventListener("keydown", handleDocumentKeyDown, true);
+    };
   });
 
   function fallbackMessage(reason: NotificationFallbackReason): string {
@@ -58,41 +98,60 @@
     }
   }
 
-  function formatBody(lot: DueNotificationLot): string {
-    const location = lot.location_name
-      ? `${lot.store_name} / ${lot.location_name}`
-      : lot.store_name;
-    return $LL.notification.bodyTemplate({
-      qty: `${lot.quantity} ${lot.unit}`,
-      expiry_date: lot.expiry_date,
-      location,
+  function noticeCopy(lot: DueNotificationLot, notificationDate: string) {
+    return formatNotificationCopy(lot, notificationDate, {
+      titlePrefix: $LL.notification.titlePrefix(),
+      expiredTitlePrefix: $LL.notification.expiredTitlePrefix(),
+      bodyTemplate: (args) => $LL.notification.bodyTemplate(args),
+      expiredBodyTemplate: (args) => $LL.notification.expiredBodyTemplate(args),
     });
   }
 </script>
 
-{#if snapshot.notices.length > 0 || snapshot.failures.length > 0}
-  <section
-    class="expiry-notifications"
-    aria-label={$LL.notification.inAppTitle()}
-    aria-live="polite"
+<div class="notif-wrap" bind:this={rootEl}>
+  <button
+    bind:this={bellButton}
+    type="button"
+    class="notif-bell"
+    aria-label={bell.ariaLabel}
+    aria-haspopup="dialog"
+    aria-expanded={open ? "true" : "false"}
+    aria-controls={POPOVER_ID}
+    onclick={() => (open = !open)}
   >
-    <div class="expiry-panel">
-      <header class="expiry-head">
-        <div class="expiry-heading">
-          <span
-            class="expiry-dot"
-            data-tone={snapshot.failures.length > 0 ? "error" : "warning"}
-            aria-hidden="true"
-          ></span>
-          <span class="expiry-title">{$LL.notification.inAppTitle()}</span>
-        </div>
-        <span class="expiry-count" aria-hidden="true">
-          {snapshot.notices.length + (snapshot.failures.length > 0 ? 1 : 0)}
-        </span>
-      </header>
+    <svg
+      class="bell-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.75"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M18 9a6 6 0 0 0-12 0c0 6-2 7-2 7h16s-2-1-2-7Z"></path>
+      <path d="M10 20a2 2 0 0 0 4 0"></path>
+    </svg>
+    {#if bell.showBadge}
+      <span class="count-badge" aria-hidden="true">{bell.badgeText}</span>
+    {/if}
+  </button>
 
-      <div class="expiry-list">
-        {#if snapshot.failures.length > 0}
+  <div
+    id={POPOVER_ID}
+    class="notif-popover"
+    role="dialog"
+    aria-label={$LL.notification.inAppTitle()}
+    hidden={!open}
+  >
+    <header class="popover-head">
+      <h3>{$LL.notification.popoverTitle()}</h3>
+    </header>
+
+    <ul class="notif-list" aria-live="polite">
+      {#if snapshot.failures.length > 0}
+        <li class="notif-failure">
           <Alert variant="error" role="alert">
             <ul class="failure-list">
               {#each snapshot.failures as failure (failure)}
@@ -111,16 +170,20 @@
               </Button>
             {/snippet}
           </Alert>
-        {/if}
+        </li>
+      {/if}
 
-        {#each snapshot.notices as notice (notice.key)}
-          <Alert
-            variant="warning"
-            title={`${$LL.notification.titlePrefix()}${notice.lot.sku}`}
-          >
-            <p>{formatBody(notice.lot)}</p>
-            <p class="notice-fallback">{fallbackMessage(notice.reason)}</p>
-            {#snippet actions()}
+      {#each snapshot.notices as notice (notice.key)}
+        {@const copy = noticeCopy(notice.lot, notice.notificationDate)}
+        <li class="notif-item">
+          <span class="notif-dot" aria-hidden="true"></span>
+          <div class="notif-body" role="alert">
+            <p class="notif-text">{copy.title}</p>
+            <p class="notif-detail">{copy.body}</p>
+            {#if notice.reason !== null}
+              <p class="notif-meta">{fallbackMessage(notice.reason)}</p>
+            {/if}
+            <div class="notif-action">
               <Button
                 variant="ghost"
                 size="sm"
@@ -128,100 +191,208 @@
               >
                 {$LL.common.dismiss()}
               </Button>
-            {/snippet}
-          </Alert>
-        {/each}
-      </div>
-    </div>
-  </section>
-{/if}
+            </div>
+          </div>
+        </li>
+      {/each}
+
+      {#if snapshot.notices.length === 0 && snapshot.failures.length === 0}
+        <li class="notif-empty">{$LL.notification.empty()}</li>
+      {/if}
+    </ul>
+  </div>
+</div>
 
 <style>
-  /* Unified artboard alert panel: compact header (soft base-200 band), count
-     pill and soft-tinted alert rows. All fallback/retry/dismiss behavior and
-     the underlying Alert/Button primitives remain unchanged. */
-  .expiry-notifications {
-    width: 100%;
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 12px 20px 0;
+  /* Unified artboard popover chrome: 320px popover under the 36px bell,
+     compact header band, dot + text + meta rows and compact actions. All
+     fallback/retry/dismiss behavior and tokens are preserved. */
+  .notif-wrap {
+    position: relative;
+    flex: none;
   }
 
-  .expiry-panel {
+  .notif-bell {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    padding: 0;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    cursor: pointer;
+    transition:
+      background-color var(--duration-fast) var(--ease-out-soft),
+      border-color var(--duration-fast) var(--ease-out-soft);
+  }
+
+  .notif-bell:hover {
+    background: var(--color-base-200);
+    border-color: var(--app-field-line);
+  }
+
+  .bell-icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+  }
+
+  .count-badge {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid var(--color-base-100);
+    border-radius: 9999px;
+    background: var(--color-error);
+    color: var(--color-error-content);
+    font-size: 0.625rem;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+
+  .notif-popover {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    z-index: 70;
+    width: 320px;
+    max-width: calc(100vw - 32px);
+    max-height: min(480px, calc(100vh - 96px));
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
     border: 1px solid var(--color-base-300);
     border-radius: var(--radius-box);
     background: var(--color-base-100);
-    box-shadow: var(--app-shadow-card);
+    box-shadow: var(--app-shadow-pop);
   }
 
-  .expiry-head {
+  .notif-popover[hidden] {
+    display: none;
+  }
+
+  .popover-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    flex: none;
     padding: 10px 12px;
     border-bottom: 1px solid var(--color-base-300);
     background: var(--color-base-200);
   }
 
-  .expiry-heading {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .expiry-dot {
-    width: 7px;
-    height: 7px;
-    flex: none;
-    border-radius: 9999px;
-    background: var(--color-warning);
-  }
-
-  .expiry-dot[data-tone="error"] {
-    background: var(--color-error);
-  }
-
-  .expiry-title {
+  .popover-head h3 {
+    margin: 0;
     font-size: 0.8125rem;
     font-weight: 700;
     line-height: 1.35;
     color: var(--color-base-content);
   }
 
-  .expiry-count {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 20px;
-    height: 18px;
-    padding: 0 6px;
-    border: 1px solid var(--color-base-300);
-    border-radius: 9999px;
-    background: var(--color-base-100);
-    color: var(--color-base-content);
-    font-size: 0.625rem;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
+  .notif-list {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
   }
 
-  .expiry-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+  .notif-failure {
     padding: 10px 12px;
+    border-bottom: 1px solid var(--app-line);
   }
 
-  .expiry-list :global(.alert-warning) {
-    border-color: color-mix(in oklch, var(--color-warning) 28%, transparent);
-    border-left: 3px solid var(--color-warning);
-    background: var(--app-soft-warning);
+  .notif-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--app-line);
+  }
+
+  .notif-item:last-child,
+  .notif-failure:last-child {
+    border-bottom: 0;
+  }
+
+  .notif-dot {
+    width: 7px;
+    height: 7px;
+    margin-top: 6px;
+    flex: none;
+    border-radius: 9999px;
+    background: var(--color-warning);
+  }
+
+  .notif-body {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .notif-text {
+    margin: 0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.45;
     color: var(--color-base-content);
   }
 
-  .expiry-list :global(.alert-error) {
+  .notif-detail {
+    margin: 4px 0 0;
+    font-size: 0.75rem;
+    line-height: 1.45;
+    color: var(--color-base-content);
+  }
+
+  .notif-meta {
+    margin: 2px 0 0;
+    font-size: 0.6875rem;
+    line-height: 1.5;
+    color: var(--app-muted);
+  }
+
+  .notif-action {
+    margin-top: 6px;
+  }
+
+  .notif-action :global(.btn) {
+    height: 28px;
+    min-height: 0;
+    padding: 0 10px;
+    font-size: 0.6875rem;
+  }
+
+  .notif-empty {
+    padding: 14px 12px;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    text-align: center;
+    color: var(--app-muted);
+  }
+
+  .notif-failure :global(.alert) {
+    padding: 10px 12px;
+    gap: 10px;
+    font-size: 0.75rem;
+    box-shadow: none;
+  }
+
+  .notif-failure :global(.alert-error) {
     border-color: color-mix(in oklch, var(--color-error) 28%, transparent);
     border-left: 3px solid var(--color-error);
     background: var(--app-soft-error);
@@ -236,18 +407,5 @@
 
   .failure-list li + li {
     margin-top: 2px;
-  }
-
-  .notice-fallback {
-    margin-top: 4px;
-    font-size: 0.75rem;
-    line-height: 1.5;
-    color: var(--app-muted);
-  }
-
-  @media (max-width: 1024px) {
-    .expiry-notifications {
-      padding: 12px 14px 0;
-    }
   }
 </style>

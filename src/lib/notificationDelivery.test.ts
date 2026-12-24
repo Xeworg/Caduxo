@@ -105,6 +105,7 @@ function makeLot(overrides: Partial<DueNotificationLot> = {}): DueNotificationLo
     expiry_date: "2026-07-02",
     alert_days_before: 7,
     notification_date: "2026-07-01",
+    notified_today: false,
     ...overrides,
   };
 }
@@ -358,7 +359,7 @@ test("Windows unconfirmed dispatch success mirrors the due alert in app", async 
   assertEqual(h.controller.snapshot.notices.length, 1, "no duplicate in-app notice");
 });
 
-test("confirmable successful native dispatch is preserved without in-app duplicate", async () => {
+test("confirmable successful native dispatch is listed in-app with null reason", async () => {
   const h = makeHarness({ due: [makeLot()] });
 
   await h.controller.checkNow();
@@ -366,9 +367,119 @@ test("confirmable successful native dispatch is preserved without in-app duplica
   assertEqual(h.os.sendCalls.length, 1, "native notification dispatched");
   assertIncludes(h.os.sendCalls[0].title, "SKU-SECRET-001", "native title");
   assertIncludes(h.os.sendCalls[0].body, "Main store / Fridge", "native body includes location");
-  assertEqual(h.controller.snapshot.notices.length, 0, "successful native dispatch needs no copy");
+  assertEqual(h.controller.snapshot.notices.length, 1, "delivered native notice is listed in-app");
+  assertEqual(
+    h.controller.snapshot.notices[0].reason,
+    null,
+    "delivered native notice has no fallback reason",
+  );
   assertEqual(h.controller.snapshot.failures.length, 0, "successful dispatch has no failure");
   assertEqual(h.backend.markCalls.length, 1, "successful dispatch is marked shown");
+});
+
+test("delivered native notice remains one in-app notice across repeated polls", async () => {
+  const h = makeHarness({ due: [makeLot()] });
+
+  await h.controller.checkNow();
+  assertEqual(h.controller.snapshot.notices.length, 1, "delivered notice visible in app");
+  assertEqual(h.controller.snapshot.notices[0].reason, null, "OS delivery has null reason");
+
+  h.backend.due = [makeLot()];
+  await h.controller.checkNow();
+  assertEqual(h.os.sendCalls.length, 1, "repeated poll does not resend the OS toast");
+  assertEqual(h.controller.snapshot.notices.length, 1, "repeated poll does not duplicate notice");
+});
+
+test("notified_today lot creates an in-app notice without OS send or markShown", async () => {
+  const h = makeHarness({ due: [makeLot({ notified_today: true })] });
+
+  await h.controller.checkNow();
+
+  assertEqual(h.os.sendCalls.length, 0, "already-notified lot must not send an OS toast");
+  assertEqual(h.backend.markCalls.length, 0, "already-notified lot must not call markShown");
+  assertEqual(h.controller.snapshot.notices.length, 1, "already-notified lot is listed in app");
+  assertEqual(
+    h.controller.snapshot.notices[0].reason,
+    null,
+    "already-notified lot has no fallback reason",
+  );
+  assertEqual(h.controller.snapshot.failures.length, 0, "already-notified lot is not a failure");
+
+  await h.controller.checkNow();
+  assertEqual(h.os.sendCalls.length, 0, "repeated poll still does not send an OS toast");
+  assertEqual(h.backend.markCalls.length, 0, "repeated poll still does not mark shown");
+  assertEqual(h.controller.snapshot.notices.length, 1, "repeated poll does not duplicate notice");
+});
+
+test("acknowledging a delivered notice removes it and later polls do not re-add it", async () => {
+  const h = makeHarness({ due: [makeLot()] });
+
+  await h.controller.checkNow();
+  assertEqual(h.controller.snapshot.notices.length, 1, "delivered notice listed before dismiss");
+  const key = h.controller.snapshot.notices[0].key;
+  h.controller.acknowledge(key);
+  assertEqual(h.controller.snapshot.notices.length, 0, "acknowledge removes the notice");
+
+  h.backend.due = [makeLot()];
+  await h.controller.checkNow();
+  assertEqual(
+    h.controller.snapshot.notices.length,
+    0,
+    "later poll does not re-add the acknowledged notice",
+  );
+  assertEqual(h.os.sendCalls.length, 1, "later poll does not resend the OS toast");
+});
+
+test("acknowledged lot reappears in a new session while still due", async () => {
+  const first = makeHarness({ due: [makeLot()] });
+  await first.controller.checkNow();
+  assertEqual(first.controller.snapshot.notices.length, 1, "notice listed in first session");
+  first.controller.acknowledge(first.controller.snapshot.notices[0].key);
+  assertEqual(first.controller.snapshot.notices.length, 0, "dismissed in first session");
+
+  const restarted = makeHarness({ due: [makeLot({ notified_today: true })] });
+  await restarted.controller.checkNow();
+  assertEqual(restarted.controller.snapshot.notices.length, 1, "new session lists still-due lot");
+  assertEqual(restarted.controller.snapshot.notices[0].reason, null, "no fallback reason");
+  assertEqual(restarted.os.sendCalls.length, 0, "new session does not resend today's OS toast");
+  assertEqual(restarted.backend.markCalls.length, 0, "new session does not re-mark today");
+});
+
+test("fallback notices keep their reason", async () => {
+  const denied = makeHarness({ due: [makeLot()] });
+  denied.os.permissionGranted = false;
+  denied.os.requestResult = "denied";
+  await denied.controller.checkNow();
+  assertEqual(denied.controller.snapshot.notices.length, 1, "permission-denied notice visible");
+  assertEqual(
+    denied.controller.snapshot.notices[0].reason,
+    "permission-denied",
+    "permission-denied reason",
+  );
+
+  const failed = makeHarness({ due: [makeLot()] });
+  failed.os.sendError = new Error("send failed");
+  await failed.controller.checkNow();
+  assertEqual(failed.controller.snapshot.notices.length, 1, "dispatch-failed notice visible");
+  assertEqual(
+    failed.controller.snapshot.notices[0].reason,
+    "native-send-failed",
+    "native-send-failed reason",
+  );
+  assertTrue(
+    failed.controller.snapshot.failures.includes("dispatch-failed"),
+    "dispatch-failed failure code surfaced",
+  );
+
+  const unconfirmed = makeHarness({ due: [makeLot()] });
+  unconfirmed.os.nativeDeliveryObservable = false;
+  await unconfirmed.controller.checkNow();
+  assertEqual(unconfirmed.controller.snapshot.notices.length, 1, "native-unconfirmed notice visible");
+  assertEqual(
+    unconfirmed.controller.snapshot.notices[0].reason,
+    "native-unconfirmed",
+    "native-unconfirmed reason",
+  );
 });
 
 test("permission request granted enables normal native delivery", async () => {
@@ -380,7 +491,8 @@ test("permission request granted enables normal native delivery", async () => {
 
   assertEqual(h.os.permissionRequests, 1, "permission requested once");
   assertEqual(h.os.sendCalls.length, 1, "native send runs after permission grant");
-  assertEqual(h.controller.snapshot.notices.length, 0, "no in-app fallback needed");
+  assertEqual(h.controller.snapshot.notices.length, 1, "delivered notice is listed in-app");
+  assertEqual(h.controller.snapshot.notices[0].reason, null, "delivered notice has null reason");
   assertEqual(h.controller.snapshot.failures.length, 0, "no failure after grant");
 });
 

@@ -9,10 +9,14 @@
  *   - One local calendar date is computed per check and sent to `listDue`.
  *   - The returned lot's `notification_date` is reused for `markShown`, so a
  *     check crossing local midnight cannot split list/mark dates.
- *   - Native OS dispatch is attempted first where permission is available.
+ *   - Every due lot is surfaced as an in-app notice until acknowledged for
+ *     this session, whether or not an OS toast was delivered. OS-delivered
+ *     notices keep `reason: null`; fallback paths attach a safe reason code.
+ *   - Native OS dispatch is attempted where permission is available, except
+ *     for lots already logged today (`notified_today` skips send/markShown).
  *   - Permission denial/error, send failure, and unconfirmable platforms
- *     (Windows toast APIs resolve without proving display) mirror the due
- *     alert in-app. Failures are surfaced as safe codes, never raw errors with
+ *     (Windows toast APIs resolve without proving display) attach a fallback
+ *     reason. Failures are surfaced as safe codes, never raw errors with
  *     product/SKU/description data.
  *   - A lot is marked shown only after a meaningful dispatch or in-app display.
  *     Mark failures are surfaced and retried without resending duplicate
@@ -36,6 +40,8 @@ export interface DueNotificationLot {
   alert_days_before: number;
   /** The date this notification was computed for (local calendar day). */
   notification_date: string;
+  /** True when `notification_log` already records today's OS dispatch. */
+  notified_today: boolean;
 }
 
 export interface MarkNotificationShownInput {
@@ -99,7 +105,7 @@ export interface InAppNotification {
   key: string;
   lot: DueNotificationLot;
   notificationDate: string;
-  reason: NotificationFallbackReason;
+  reason: NotificationFallbackReason | null;
 }
 
 export interface NotificationSnapshot {
@@ -163,7 +169,7 @@ export class NotificationDeliveryController {
   get snapshot(): NotificationSnapshot {
     const notices: InAppNotification[] = [];
     for (const [key, state] of this.stateByKey) {
-      if (state.reason !== null && !state.acknowledged) {
+      if (!state.acknowledged) {
         notices.push({
           key,
           lot: state.lot,
@@ -203,7 +209,7 @@ export class NotificationDeliveryController {
 
   acknowledge(key: string): void {
     const state = this.stateByKey.get(key);
-    if (!state || state.reason === null || state.acknowledged) return;
+    if (!state || state.acknowledged) return;
     state.acknowledged = true;
     this.emit();
   }
@@ -283,8 +289,6 @@ export class NotificationDeliveryController {
         continue;
       }
 
-      permission = await this.ensurePermission(permission);
-
       const state: StoredNotification = {
         lot,
         notificationDate,
@@ -294,6 +298,17 @@ export class NotificationDeliveryController {
         acknowledged: false,
       };
       this.stateByKey.set(key, state);
+
+      if (lot.notified_today) {
+        // Today's OS toast already fired; keep the lot visible in-app without
+        // sending again or writing a duplicate log row.
+        state.delivered = true;
+        state.recorded = true;
+        this.emit();
+        continue;
+      }
+
+      permission = await this.ensurePermission(permission);
 
       if (permission !== "granted") {
         state.delivered = true;

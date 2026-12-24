@@ -57,7 +57,6 @@
   import CalendarPage from "./components/CalendarPage.svelte";
   import ConfigurationPage from "./components/ConfigurationPage.svelte";
   import ScannerPage from "./components/ScannerPage.svelte";
-  import ExpiryNotificationNotice from "./components/ExpiryNotificationNotice.svelte";
   import UpdatePrompt from "./components/UpdatePrompt.svelte";
   import AppSidebar, { type ShellTab } from "./components/AppSidebar.svelte";
   import AppTopbar from "./components/AppTopbar.svelte";
@@ -70,8 +69,8 @@
   // data) instead of keeping stale state from the previous store.
   let pageEpoch = $state(0);
 
-  // Notification polling and its cleanup live inside
-  // ExpiryNotificationNotice's onMount lifecycle, not at component setup.
+  // Notification polling and its cleanup live inside AppTopbar's
+  // ExpiryNotificationNotice onMount lifecycle, not at component setup.
 
   // Desktop-app layout guard: prevent the user from accidentally
   // zooming the webview via Ctrl/Cmd + wheel, Linux/WebKitGTK
@@ -292,10 +291,8 @@
   />
 
   <div class="app-main">
+    <!-- Includes the expiry notification bell and its popover. -->
     <AppTopbar />
-
-    <!-- Expiry alerts mirrored in-app when OS toasts are denied/failed/unconfirmed. -->
-    <ExpiryNotificationNotice />
 
     <main class="app-content" id="main-content">
       {#key pageEpoch}

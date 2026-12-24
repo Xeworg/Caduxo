@@ -3006,11 +3006,11 @@ type RootTranslation = {
 		 */
 		exportSection: string
 		/**
-		 * C​r​e​a​t​e​s​ ​a​ ​f​u​l​l​ ​c​o​p​y​ ​o​f​ ​y​o​u​r​ ​d​a​t​a​b​a​s​e​ ​a​t​ ​a​ ​l​o​c​a​t​i​o​n​ ​y​o​u​ ​c​h​o​o​s​e​.​ ​T​h​e​ ​a​p​p​ ​r​e​m​a​i​n​s​ ​o​p​e​n​ ​a​n​d​ ​u​s​a​b​l​e​ ​d​u​r​i​n​g​ ​e​x​p​o​r​t​.
+		 * C​r​e​a​t​e​s​ ​a​ ​c​o​m​p​l​e​t​e​ ​.​c​a​d​b​k​ ​b​a​c​k​u​p​ ​p​a​c​k​a​g​e​ ​f​r​o​m​ ​a​ ​c​o​n​s​i​s​t​e​n​t​ ​s​n​a​p​s​h​o​t​ ​o​f​ ​y​o​u​r​ ​d​a​t​a​b​a​s​e​,​ ​i​n​c​l​u​d​i​n​g​ ​c​o​m​m​i​t​t​e​d​ ​d​a​t​a​ ​s​t​i​l​l​ ​i​n​ ​t​h​e​ ​S​Q​L​i​t​e​ ​w​r​i​t​e​-​a​h​e​a​d​ ​l​o​g​.​ ​T​h​e​ ​a​p​p​ ​r​e​m​a​i​n​s​ ​o​p​e​n​ ​a​n​d​ ​u​s​a​b​l​e​ ​d​u​r​i​n​g​ ​e​x​p​o​r​t​.
 		 */
 		exportDesc: string
 		/**
-		 * E​x​p​o​r​t​ ​d​a​t​a​b​a​s​e
+		 * E​x​p​o​r​t​ ​.​c​a​d​b​k​ ​b​a​c​k​u​p
 		 */
 		exportButton: string
 		/**
@@ -3045,7 +3045,7 @@ type RootTranslation = {
 		 */
 		restoreDangerBanner: string
 		/**
-		 * S​e​l​e​c​t​ ​b​a​c​k​u​p​ ​f​i​l​e​ ​t​o​ ​r​e​s​t​o​r​e
+		 * S​e​l​e​c​t​ ​b​a​c​k​u​p​ ​f​i​l​e​ ​t​o​ ​r​e​s​t​o​r​e​ ​(​.​c​a​d​b​k​ ​o​r​ ​o​l​d​e​r​ ​.​d​b​)
 		 */
 		selectBackupFile: string
 		/**
@@ -3056,8 +3056,21 @@ type RootTranslation = {
 		 * ✅​ ​B​a​c​k​u​p​ ​f​i​l​e​ ​v​a​l​i​d​a​t​e​d
 		 */
 		backupValidated: string
+		/**
+		 * ✅​ ​O​l​d​e​r​ ​b​a​c​k​u​p​ ​v​a​l​i​d​a​t​e​d​ ​—​ ​u​p​g​r​a​d​e​ ​r​e​q​u​i​r​e​d
+		 */
 		legacyBackupValidated: string
+		/**
+		 * T​h​i​s​ ​b​a​c​k​u​p​ ​u​s​e​s​ ​s​c​h​e​m​a​ ​v​{​f​r​o​m​}​,​ ​a​n​ ​o​l​d​e​r​ ​s​u​p​p​o​r​t​e​d​ ​C​a​d​u​x​o​ ​s​c​h​e​m​a​.​ ​R​e​s​t​o​r​i​n​g​ ​w​i​l​l​ ​u​p​g​r​a​d​e​ ​i​t​ ​t​o​ ​v​{​t​o​}​ ​b​e​f​o​r​e​ ​r​e​p​l​a​c​i​n​g​ ​y​o​u​r​ ​c​u​r​r​e​n​t​ ​d​a​t​a​.
+		 * @param {unknown} from
+		 * @param {unknown} to
+		 */
 		legacyBackupNotice: RequiredParams<'from' | 'to'>
+		/**
+		 * T​h​i​s​ ​b​a​c​k​u​p​ ​w​i​l​l​ ​b​e​ ​u​p​g​r​a​d​e​d​ ​f​r​o​m​ ​s​c​h​e​m​a​ ​v​{​f​r​o​m​}​ ​t​o​ ​v​{​t​o​}​ ​b​e​f​o​r​e​ ​r​e​p​l​a​c​i​n​g​ ​y​o​u​r​ ​c​u​r​r​e​n​t​ ​d​a​t​a​.
+		 * @param {unknown} from
+		 * @param {unknown} to
+		 */
 		legacyRestoreConfirm: RequiredParams<'from' | 'to'>
 		/**
 		 * A​r​e​ ​y​o​u​ ​s​u​r​e​?​ ​T​h​i​s​ ​w​i​l​l​ ​p​e​r​m​a​n​e​n​t​l​y​ ​r​e​p​l​a​c​e​ ​a​l​l​ ​c​u​r​r​e​n​t​ ​d​a​t​a​ ​w​i​t​h​ ​t​h​e​ ​b​a​c​k​u​p​.
@@ -3103,6 +3116,9 @@ type RootTranslation = {
 		 * W​h​i​c​h​ ​b​a​c​k​u​p​ ​f​o​r​m​a​t​s​ ​a​r​e​ ​s​u​p​p​o​r​t​e​d​?
 		 */
 		formatsQ: string
+		/**
+		 * .​c​a​d​b​k​ ​b​a​c​k​u​p​s​ ​e​x​p​o​r​t​e​d​ ​b​y​ ​C​a​d​u​x​o​,​ ​p​l​u​s​ ​o​l​d​e​r​ ​p​l​a​i​n​ ​S​Q​L​i​t​e​ ​.​d​b​,​ ​.​s​q​l​i​t​e​,​ ​a​n​d​ ​.​s​q​l​i​t​e​3​ ​b​a​c​k​u​p​s​.​ ​A​u​t​o​m​a​t​i​c​ ​p​r​e​-​u​p​d​a​t​e​ ​s​n​a​p​s​h​o​t​s​ ​r​e​m​a​i​n​ ​p​l​a​i​n​ ​.​d​b​ ​f​i​l​e​s​ ​i​n​ ​t​h​e​ ​a​p​p​'​s​ ​p​r​e​-​u​p​d​a​t​e​-​b​a​c​k​u​p​s​ ​f​o​l​d​e​r​.
+		 */
 		formatsA: string
 		/**
 		 * H​o​w​ ​o​f​t​e​n​ ​s​h​o​u​l​d​ ​I​ ​b​a​c​k​ ​u​p​?
@@ -3117,7 +3133,7 @@ type RootTranslation = {
 		 */
 		whereQ: string
 		/**
-		 * A​n​y​ ​l​o​c​a​t​i​o​n​ ​y​o​u​ ​c​h​o​o​s​e​ ​—​ ​e​x​t​e​r​n​a​l​ ​d​r​i​v​e​,​ ​c​l​o​u​d​ ​f​o​l​d​e​r​,​ ​o​r​ ​l​o​c​a​l​ ​d​i​r​e​c​t​o​r​y​.​ ​S​t​a​n​d​a​r​d​ ​S​Q​L​i​t​e​ ​f​i​l​e​s​ ​c​a​n​ ​b​e​ ​o​p​e​n​e​d​ ​w​i​t​h​ ​m​o​s​t​ ​d​a​t​a​b​a​s​e​ ​t​o​o​l​s​.
+		 * A​n​y​ ​l​o​c​a​t​i​o​n​ ​y​o​u​ ​c​h​o​o​s​e​ ​—​ ​e​x​t​e​r​n​a​l​ ​d​r​i​v​e​,​ ​c​l​o​u​d​ ​f​o​l​d​e​r​,​ ​o​r​ ​l​o​c​a​l​ ​d​i​r​e​c​t​o​r​y​.​ ​R​e​s​t​o​r​e​ ​.​c​a​d​b​k​ ​f​i​l​e​s​ ​h​e​r​e​,​ ​o​r​ ​s​e​l​e​c​t​ ​a​n​ ​o​l​d​e​r​ ​p​l​a​i​n​ ​S​Q​L​i​t​e​ ​b​a​c​k​u​p​;​ ​o​l​d​e​r​ ​.​d​b​ ​f​i​l​e​s​ ​a​r​e​ ​s​t​i​l​l​ ​a​c​c​e​p​t​e​d​.
 		 */
 		whereA: string
 		/**
@@ -3176,15 +3192,50 @@ type RootTranslation = {
 			 * S​c​h​e​m​a​ ​v​e​r​s​i​o​n​ ​i​s​ ​c​o​m​p​a​t​i​b​l​e
 			 */
 			schemaVersionCompatible: string
+			/**
+			 * M​i​g​r​a​t​i​o​n​ ​h​i​s​t​o​r​y​ ​i​s​ ​n​o​t​ ​a​ ​v​a​l​i​d​ ​C​a​d​u​x​o​ ​l​i​n​e​a​g​e
+			 */
 			migrationHistoryInvalid: string
+			/**
+			 * S​c​h​e​m​a​ ​v​e​r​s​i​o​n​ ​{​v​}​ ​i​s​ ​n​e​w​e​r​ ​t​h​a​n​ ​t​h​i​s​ ​a​p​p​ ​s​u​p​p​o​r​t​s​ ​(​m​a​x​i​m​u​m​ ​{​m​a​x​}​)
+			 * @param {unknown} max
+			 * @param {unknown} v
+			 */
 			schemaVersionUnsupported: RequiredParams<'max' | 'v'>
+			/**
+			 * F​o​r​e​i​g​n​-​k​e​y​ ​i​n​t​e​g​r​i​t​y​ ​c​h​e​c​k​ ​f​a​i​l​e​d
+			 */
 			foreignKeyCheckFailed: string
+			/**
+			 * B​a​c​k​u​p​ ​h​a​s​ ​p​e​n​d​i​n​g​ ​S​Q​L​i​t​e​ ​s​i​d​e​c​a​r​ ​s​t​a​t​e​ ​(​{​s​i​d​e​c​a​r​s​}​)​;​ ​e​x​p​o​r​t​ ​a​ ​f​r​e​s​h​ ​s​e​l​f​-​c​o​n​t​a​i​n​e​d​ ​b​a​c​k​u​p​ ​b​e​f​o​r​e​ ​r​e​s​t​o​r​i​n​g​.
+			 * @param {unknown} sidecars
+			 */
 			sourceSidecarsPresent: RequiredParams<'sidecars'>
+			/**
+			 * L​e​g​a​c​y​ ​b​a​c​k​u​p​ ​s​c​h​e​m​a​ ​v​{​f​r​o​m​}​ ​w​i​l​l​ ​b​e​ ​u​p​g​r​a​d​e​d​ ​t​o​ ​v​{​t​o​}​ ​o​n​ ​r​e​s​t​o​r​e
+			 * @param {unknown} from
+			 * @param {unknown} to
+			 */
 			legacyUpgradeRequired: RequiredParams<'from' | 'to'>
+			/**
+			 * V​a​l​i​d​ ​C​a​d​u​x​o​ ​b​a​c​k​u​p​ ​p​a​c​k​a​g​e
+			 */
 			packageValid: string
+			/**
+			 * C​a​d​u​x​o​ ​b​a​c​k​u​p​ ​p​a​c​k​a​g​e​ ​h​e​a​d​e​r​ ​o​r​ ​m​e​t​a​d​a​t​a​ ​i​s​ ​i​n​v​a​l​i​d
+			 */
 			packageHeaderInvalid: string
+			/**
+			 * C​a​d​u​x​o​ ​b​a​c​k​u​p​ ​p​a​c​k​a​g​e​ ​v​e​r​s​i​o​n​ ​i​s​ ​n​o​t​ ​s​u​p​p​o​r​t​e​d
+			 */
 			packageVersionUnsupported: string
+			/**
+			 * C​a​d​u​x​o​ ​b​a​c​k​u​p​ ​p​a​c​k​a​g​e​ ​i​s​ ​i​n​c​o​m​p​l​e​t​e​ ​o​r​ ​h​a​s​ ​t​r​a​i​l​i​n​g​ ​d​a​t​a
+			 */
 			packageLengthMismatch: string
+			/**
+			 * C​a​d​u​x​o​ ​b​a​c​k​u​p​ ​p​a​c​k​a​g​e​ ​c​h​e​c​k​s​u​m​ ​d​o​e​s​ ​n​o​t​ ​m​a​t​c​h​ ​(​f​i​l​e​ ​i​s​ ​c​o​r​r​u​p​t​ ​o​r​ ​i​n​c​o​m​p​l​e​t​e​)
+			 */
 			packageChecksumMismatch: string
 		}
 	}
@@ -4365,6 +4416,10 @@ type RootTranslation = {
 		 */
 		titlePrefix: string
 		/**
+		 * ⚠​️​ ​E​x​p​i​r​e​d​ ​p​r​o​d​u​c​t​:​ 
+		 */
+		expiredTitlePrefix: string
+		/**
 		 * {​q​t​y​}​ ​e​x​p​i​r​e​s​ ​o​n​ ​{​e​x​p​i​r​y​_​d​a​t​e​}​ ​·​ ​{​l​o​c​a​t​i​o​n​}
 		 * @param {unknown} expiry_date
 		 * @param {unknown} location
@@ -4372,9 +4427,29 @@ type RootTranslation = {
 		 */
 		bodyTemplate: RequiredParams<'expiry_date' | 'location' | 'qty'>
 		/**
+		 * {​q​t​y​}​ ​e​x​p​i​r​e​d​ ​o​n​ ​{​e​x​p​i​r​y​_​d​a​t​e​}​ ​·​ ​{​l​o​c​a​t​i​o​n​}
+		 * @param {unknown} expiry_date
+		 * @param {unknown} location
+		 * @param {unknown} qty
+		 */
+		expiredBodyTemplate: RequiredParams<'expiry_date' | 'location' | 'qty'>
+		/**
 		 * E​x​p​i​r​y​ ​a​l​e​r​t​s
 		 */
 		inAppTitle: string
+		/**
+		 * N​o​t​i​c​e​s
+		 */
+		popoverTitle: string
+		/**
+		 * P​e​n​d​i​n​g​ ​n​o​t​i​f​i​c​a​t​i​o​n​s​:​ ​{​c​o​u​n​t​}
+		 * @param {unknown} count
+		 */
+		bellAria: RequiredParams<'count'>
+		/**
+		 * N​o​ ​p​e​n​d​i​n​g​ ​n​o​t​i​c​e​s​.
+		 */
+		empty: string
 		fallback: {
 			/**
 			 * S​y​s​t​e​m​ ​n​o​t​i​f​i​c​a​t​i​o​n​s​ ​a​r​e​ ​u​n​a​v​a​i​l​a​b​l​e​,​ ​s​o​ ​t​h​i​s​ ​a​l​e​r​t​ ​i​s​ ​s​h​o​w​n​ ​h​e​r​e​.
@@ -7938,11 +8013,11 @@ export type TranslationFunctions = {
 		 */
 		exportSection: () => LocalizedString
 		/**
-		 * Creates a full copy of your database at a location you choose. The app remains open and usable during export.
+		 * Creates a complete .cadbk backup package from a consistent snapshot of your database, including committed data still in the SQLite write-ahead log. The app remains open and usable during export.
 		 */
 		exportDesc: () => LocalizedString
 		/**
-		 * Export database
+		 * Export .cadbk backup
 		 */
 		exportButton: () => LocalizedString
 		/**
@@ -7974,7 +8049,7 @@ export type TranslationFunctions = {
 		 */
 		restoreDangerBanner: () => LocalizedString
 		/**
-		 * Select backup file to restore
+		 * Select backup file to restore (.cadbk or older .db)
 		 */
 		selectBackupFile: () => LocalizedString
 		/**
@@ -7985,8 +8060,17 @@ export type TranslationFunctions = {
 		 * ✅ Backup file validated
 		 */
 		backupValidated: () => LocalizedString
+		/**
+		 * ✅ Older backup validated — upgrade required
+		 */
 		legacyBackupValidated: () => LocalizedString
+		/**
+		 * This backup uses schema v{from}, an older supported Caduxo schema. Restoring will upgrade it to v{to} before replacing your current data.
+		 */
 		legacyBackupNotice: (arg: { from: unknown, to: unknown }) => LocalizedString
+		/**
+		 * This backup will be upgraded from schema v{from} to v{to} before replacing your current data.
+		 */
 		legacyRestoreConfirm: (arg: { from: unknown, to: unknown }) => LocalizedString
 		/**
 		 * Are you sure? This will permanently replace all current data with the backup.
@@ -8032,6 +8116,9 @@ export type TranslationFunctions = {
 		 * Which backup formats are supported?
 		 */
 		formatsQ: () => LocalizedString
+		/**
+		 * .cadbk backups exported by Caduxo, plus older plain SQLite .db, .sqlite, and .sqlite3 backups. Automatic pre-update snapshots remain plain .db files in the app's pre-update-backups folder.
+		 */
 		formatsA: () => LocalizedString
 		/**
 		 * How often should I back up?
@@ -8046,7 +8133,7 @@ export type TranslationFunctions = {
 		 */
 		whereQ: () => LocalizedString
 		/**
-		 * Any location you choose — external drive, cloud folder, or local directory. Standard SQLite files can be opened with most database tools.
+		 * Any location you choose — external drive, cloud folder, or local directory. Restore .cadbk files here, or select an older plain SQLite backup; older .db files are still accepted.
 		 */
 		whereA: () => LocalizedString
 		/**
@@ -8102,15 +8189,45 @@ export type TranslationFunctions = {
 			 * Schema version is compatible
 			 */
 			schemaVersionCompatible: () => LocalizedString
+			/**
+			 * Migration history is not a valid Caduxo lineage
+			 */
 			migrationHistoryInvalid: () => LocalizedString
+			/**
+			 * Schema version {v} is newer than this app supports (maximum {max})
+			 */
 			schemaVersionUnsupported: (arg: { max: unknown, v: unknown }) => LocalizedString
+			/**
+			 * Foreign-key integrity check failed
+			 */
 			foreignKeyCheckFailed: () => LocalizedString
+			/**
+			 * Backup has pending SQLite sidecar state ({sidecars}); export a fresh self-contained backup before restoring.
+			 */
 			sourceSidecarsPresent: (arg: { sidecars: unknown }) => LocalizedString
+			/**
+			 * Legacy backup schema v{from} will be upgraded to v{to} on restore
+			 */
 			legacyUpgradeRequired: (arg: { from: unknown, to: unknown }) => LocalizedString
+			/**
+			 * Valid Caduxo backup package
+			 */
 			packageValid: () => LocalizedString
+			/**
+			 * Caduxo backup package header or metadata is invalid
+			 */
 			packageHeaderInvalid: () => LocalizedString
+			/**
+			 * Caduxo backup package version is not supported
+			 */
 			packageVersionUnsupported: () => LocalizedString
+			/**
+			 * Caduxo backup package is incomplete or has trailing data
+			 */
 			packageLengthMismatch: () => LocalizedString
+			/**
+			 * Caduxo backup package checksum does not match (file is corrupt or incomplete)
+			 */
 			packageChecksumMismatch: () => LocalizedString
 		}
 	}
@@ -9234,13 +9351,33 @@ export type TranslationFunctions = {
 		 */
 		titlePrefix: () => LocalizedString
 		/**
+		 * ⚠️ Expired product: 
+		 */
+		expiredTitlePrefix: () => LocalizedString
+		/**
 		 * {qty} expires on {expiry_date} · {location}
 		 */
 		bodyTemplate: (arg: { expiry_date: unknown, location: unknown, qty: unknown }) => LocalizedString
 		/**
+		 * {qty} expired on {expiry_date} · {location}
+		 */
+		expiredBodyTemplate: (arg: { expiry_date: unknown, location: unknown, qty: unknown }) => LocalizedString
+		/**
 		 * Expiry alerts
 		 */
 		inAppTitle: () => LocalizedString
+		/**
+		 * Notices
+		 */
+		popoverTitle: () => LocalizedString
+		/**
+		 * Pending notifications: {count}
+		 */
+		bellAria: (arg: { count: unknown }) => LocalizedString
+		/**
+		 * No pending notices.
+		 */
+		empty: () => LocalizedString
 		fallback: {
 			/**
 			 * System notifications are unavailable, so this alert is shown here.

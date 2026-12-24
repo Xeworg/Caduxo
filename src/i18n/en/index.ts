@@ -1310,8 +1310,13 @@ const en: BaseTranslation = {
 
   notification: {
     titlePrefix: "⚠️ Expiry alert: ",
+    expiredTitlePrefix: "⚠️ Expired product: ",
     bodyTemplate: "{qty} expires on {expiry_date} · {location}",
+    expiredBodyTemplate: "{qty} expired on {expiry_date} · {location}",
     inAppTitle: "Expiry alerts",
+    popoverTitle: "Notices",
+    bellAria: "Pending notifications: {count}",
+    empty: "No pending notices.",
     fallback: {
       permissionDenied:
         "System notifications are unavailable, so this alert is shown here.",

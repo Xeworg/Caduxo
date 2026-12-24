@@ -1313,8 +1313,13 @@ const es: BaseTranslation = {
 
   notification: {
     titlePrefix: "⚠️ Alerta de caducidad: ",
+    expiredTitlePrefix: "⚠️ Producto caducado: ",
     bodyTemplate: "{qty} caduca el {expiry_date} · {location}",
+    expiredBodyTemplate: "{qty} caducó el {expiry_date} · {location}",
     inAppTitle: "Alertas de caducidad",
+    popoverTitle: "Avisos",
+    bellAria: "Notificaciones pendientes: {count}",
+    empty: "No hay avisos pendientes.",
     fallback: {
       permissionDenied:
         "Las notificaciones del sistema no están disponibles; esta alerta se muestra aquí.",
