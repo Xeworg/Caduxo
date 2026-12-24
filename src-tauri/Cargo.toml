@@ -1,6 +1,6 @@
 [package]
 name = "caduxo"
-version = "0.3.1"
+version = "0.3.2"
 description = "Caduxo - Local-first product expiry tracker"
 authors = ["Caduxo"]
 license = "MIT"
